@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
   <img src="public/Moment-logo.png" width="116" alt="映集标志">
   <h1>映集 · Moment</h1>
   <p><strong>把一场旅行的照片、配乐、短片和手记，收进同一个项目。</strong></p>
@@ -20,7 +20,7 @@
 | :---: | :---: |
 | ![主题色球与配色库](docs/screenshots/themes.png) | ![材质设置预览](docs/screenshots/material-3.png) |
 | **音乐频道 · 浅色黑胶舞台** | **侧栏导航 · 音乐入口** |
-| ![浅色音乐播放器](docs/screenshots/music-light.png) | ![音乐频道侧栏](docs/screenshots/music-in-sidebar.png) |
+| ![浅色音乐播放器](docs/screenshots/music-light.png) | ![无边框毛玻璃设置页](docs/screenshots/settings-light.png) |
 | **四季画布 · 二十四节气** | **文档库 · Apple 风格卡片** |
 | ![节气场景预览](docs/screenshots/solar-scenes.png) | ![不同格式的文档卡片](docs/screenshots/docs.png) |
 
