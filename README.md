@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
   <img src="public/Moment-logo.png" width="116" alt="映集标志">
   <h1>映集 · Moment</h1>
   <p><strong>把一场旅行的照片、配乐、短片和手记，收进同一个项目。</strong></p>
@@ -16,13 +16,38 @@
 
 映集是一款用 C# 和 WPF 编写的 Windows 本地素材库。2026 版的液态玻璃界面把颜色留给内容，用半透明面板区分导航、卡片与播放控件。点击截图可查看原图。
 
-| 双色球主题 · 预览弥散配色 | 液态玻璃 · 调整面板材质 |
-| :---: | :---: |
-| ![主题色球与配色库](docs/screenshots/themes.png) | ![材质设置预览](docs/screenshots/material-3.png) |
-| **音乐频道 · 浅色黑胶舞台** | **侧栏导航 · 音乐入口** |
-| ![浅色音乐播放器](docs/screenshots/music-light.png) | ![无边框毛玻璃设置页](docs/screenshots/settings-light.png) |
-| **四季画布 · 二十四节气** | **文档库 · Apple 风格卡片** |
-| ![节气场景预览](docs/screenshots/solar-scenes.png) | ![不同格式的文档卡片](docs/screenshots/docs.png) |
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>双色球主题 · 弥散配色库</strong><br/><br/>
+      <img src="docs/screenshots/themes.png" alt="主题色球与配色库" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>液态玻璃 · 8 种自定义材质</strong><br/><br/>
+      <img src="docs/screenshots/material-3.png" alt="材质设置预览" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>音乐频道 · 3D 黑胶舞台</strong><br/><br/>
+      <img src="docs/screenshots/music-light.png" alt="浅色音乐播放器" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>无边框毛玻璃 · 设置界面</strong><br/><br/>
+      <img src="docs/screenshots/settings-light.png" alt="无边框毛玻璃设置页" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>四季画布 · 二十四节气</strong><br/><br/>
+      <img src="docs/screenshots/solar-scenes.png" alt="节气场景预览" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>文档库 · Apple 风格卡片</strong><br/><br/>
+      <img src="docs/screenshots/docs.png" alt="不同格式的文档卡片" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ## 快速开始
 
@@ -57,6 +82,7 @@
 [项目官网](public/index.html)列出的深浅色切换参考耗时为 **24.7 ms**，实际表现随设备和内容变化。移除素材时，界面以 **180 ms** 的轻量动画提供反馈，后台异步处理移除任务。缩略图缓存减少重复解码，搜索框则在输入停顿 **180 ms** 后再筛选，避免每次按键都刷新列表。
 
 ### 06　根据显卡调整渲染负载
+
 下表列出 NVIDIA 10–50 系列和 AMD Radeon（A 卡）的代表型号。帧率为前台与失焦时的上限，实际表现取决于硬件和负载。
 
 | 档位 | NVIDIA 示例 | AMD 示例 | 前台 / 失焦 FPS | 缩略图并发 |
@@ -96,6 +122,7 @@
 | 测试 | [FolderVerification.cs](src/FolderVerification.cs)、[TagVerification.cs](src/TagVerification.cs)、[ProjectVerification.cs](src/ProjectVerification.cs) 验证文件夹、标签与项目行为 |
 
 ### 本地编译与运行
+
 在安装了 .NET Framework 4.x（含 WPF 和 64 位 C# 编译器）的 64 位 Windows 上，进入仓库根目录，用 PowerShell 执行以下命令。
 
 ```powershell
@@ -123,6 +150,7 @@ Write-Output $root
 ```
 
 ### 使用 Cloudflare Workers 部署官网
+
 安装 Node.js LTS 和 npm，在仓库根目录运行以下命令。先用本地地址预览，按 Ctrl+C 停止预览后再登录并部署。
 
 ```sh
