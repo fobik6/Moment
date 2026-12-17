@@ -7,6 +7,10 @@ namespace Moment {
 public partial class MainWindow {
  internal static void VerifyFolders(string root){if(!new System.Collections.Generic.HashSet<string>(Library.Documents).SetEquals(documentFormats.Keys))throw new Exception("Document format coverage mismatch");VerifyProjects(Path.Combine(root,"Projects"));VerifyCategories(root);var library=new Library(Path.Combine(root,"Library"));var travel=library.Categories.First(c=>c.Name=="山海之间 & 2026");var memories=library.Items.Where(m=>m.CategoryId==travel.Id).ToList();var hashes=library.Items.ToDictionary(m=>m.Id,m=>File.ReadAllBytes(library.PathOf(m)));int originalCount=library.Items.Count;
  var window=new MainWindow(library);window.RemoveOpeningForPreview();
+ var trashPreview=window.BuildTrashWindow();SettingsVerification.Render(trashPreview,590,424,Path.Combine(root,"trash-empty.png"));trashPreview.Close();
+ library.Trash.Add(new DeletedMemory{Item=library.Items.First(),DeletedAt=DateTime.UtcNow.AddDays(-2)});
+ var filledPreview=window.BuildTrashWindow();SettingsVerification.Render(filledPreview,590,424,Path.Combine(root,"trash-list.png"));filledPreview.Close();
+ library.Trash.RemoveAt(library.Trash.Count-1);
  if(!window.preferences.TagDrawerEnabled||window.drawerPullHandle.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected home handle");
  Action<Button> click=button=>button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
  click(window.documentRail);

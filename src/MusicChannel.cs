@@ -47,7 +47,7 @@ internal sealed partial class MusicChannel:Border {
   var top=new DockPanel{Margin=new Thickness(0,0,0,20)};DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
   if(host!=null){
    library.Owner=owner;library.Removed=m=>host.OfferUndo(owner,new HashSet<Memory>{m});
-   var recent=MainWindow.Button("最近删除",host.ShowTrash,false);
+   var recent=host.TrashShortcut();
    UndoMusic=MainWindow.Button("已移入最近删除 · 撤销",host.UndoRemoval,false);
    UndoMusic.Visibility=Visibility.Collapsed;
    foreach(var b in new[]{recent,UndoMusic}){DockPanel.SetDock(b,Dock.Right);top.Children.Add(b);}
@@ -140,7 +140,7 @@ internal sealed partial class MusicChannel:Border {
   if(library.Items.Count==0)throw new Exception("Music playback fixture missing");bool opened=false;string error=null;player.MediaOpened+=(s,e)=>opened=true;player.MediaFailed+=(s,e)=>error=e.ErrorException.Message;player.Volume=0;
   var frame=new DispatcherFrame();var timeout=DateTime.UtcNow.AddSeconds(4);var check=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
   check.Tick+=(s,e)=>{if(error!=null||(opened&&player.Position.TotalSeconds>.05)||DateTime.UtcNow>=timeout)frame.Continue=false;};
-  try{Start(library.Items[0]);check.Start();Dispatcher.PushFrame(frame);if(error!=null||!opened||player.Position.TotalSeconds<=.05)throw new Exception("Windows music playback verification failed: "+(error??"decoder or playback clock did not start"));if(!showingRecord||!rotation.HasAnimatedProperties)throw new Exception("Record did not spin");Toggle();if(playing||rotation.HasAnimatedProperties)throw new Exception("Music pause failed");Toggle();if(!playing||!rotation.HasAnimatedProperties)throw new Exception("Music resume failed");Pause();}finally{check.Stop();}
+  try{Start(library.Items[0]);check.Start();Dispatcher.PushFrame(frame);if(error!=null||!opened||player.Position.TotalSeconds<=.05)throw new Exception("Windows music playback verification failed: "+(error??"decoder or playback clock did not start"));if(!showingRecord||!rotation.HasAnimatedProperties)throw new Exception("Record did not spin");Transport(0);if(playing||rotation.HasAnimatedProperties)throw new Exception("Music pause failed");Transport(0);if(!playing||!rotation.HasAnimatedProperties)throw new Exception("Music resume failed");Pause();}finally{check.Stop();}
  }
 }
 

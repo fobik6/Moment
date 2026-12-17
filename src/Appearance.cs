@@ -27,6 +27,7 @@ public partial class MainWindow {
  wallpaper.Opacity=preferences.Interface=="solid"?0:preferences.ImageOpacity;if(!modeOnly)wallpaper.Effect=preferences.Material.Blur>0?new System.Windows.Media.Effects.BlurEffect{Radius=GpuAdapter.Limit(preferences.Material.Blur)}:null;
  ApplySeasonalAppearance(modeOnly);
  preferences.Material.Apply(libraryPanel,false);libraryPanel.BorderBrush=Brushes.Transparent;
+ System.Windows.Shell.WindowChrome.GetWindowChrome(this).CornerRadius=new CornerRadius(preferences.Material.Radius);
  if(musicChannel!=null)musicChannel.RefreshTheme();DesktopChrome.Apply(this);
  if(modeOnly){
   foreach(var update in documentThemeUpdates)update();

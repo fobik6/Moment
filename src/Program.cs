@@ -182,8 +182,14 @@ public class Program {
    key=BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key)));
   bool first;
   using(var instance=new System.Threading.Mutex(false,@"Local\Moment-"+key,out first)){
-   if(!first){MessageBox.Show("???????????????????","??");return;}
-   Environment.ExitCode=app.Run(new MainWindow(new Library(root)));
+   using(var wake=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,@"Local\MomentWake-"+key)){
+    if(!first){wake.Set();return;}
+    var window=new MainWindow(new Library(root));window.SetupTray();
+    var waiter=System.Threading.ThreadPool.RegisterWaitForSingleObject(wake,(state,timeout)=>{
+     if(!window.Dispatcher.HasShutdownStarted)window.Dispatcher.BeginInvoke(new Action(window.RestoreFromTray));
+    },null,-1,false);
+    try{Environment.ExitCode=app.Run(window);}finally{waiter.Unregister(null);}
+   }
   }
  }
  [STAThread]public static void Main(string[] args){try{if(args.Length>1&&args[0]=="--trash-test"){try{Library.TestTrash(args[1]);}catch(Exception ex){File.WriteAllText(Path.Combine(args[1],"trash-error.txt"),ex.ToString());Environment.ExitCode=1;}return;}if(args.Length>0&&args[0]=="--project-test"){try{MainWindow.VerifyProjects(args[1]);}catch(Exception ex){File.WriteAllText(Path.Combine(args[1],"project-error.txt"),ex.ToString());Environment.ExitCode=1;}return;}if(args.Length>0&&args[0]=="--tags-test"){try{MainWindow.VerifyTags(Path.GetFullPath(args[1]));}catch(Exception error){File.WriteAllText(Path.Combine(args[1],"tags-error.txt"),error.ToString());Environment.ExitCode=1;}return;}if(args.Length>0&&args[0]=="--photo-test"){MainWindow.VerifyPhotoInspector(args[1]);return;}if(args.Length>0&&args[0]=="--opening-test"){OpeningVerification.Run(args[1]);return;}if(args.Length>0&&args[0]=="--debug-test"){WindowsDebugVerification.Run(args[1]);return;}if(args.Length>0&&args[0]=="--folder-test"){MainWindow.VerifyFolders(args[1]);MainWindow.VerifyUnifiedDesign(Path.Combine(args[1],"Design"));MainWindow.VerifyVisualModes(Path.Combine(args[1],"VisualModes"));return;}if(args.Length>0&&args[0]=="--category-test"){MainWindow.VerifyCategories(args[1]);return;}if(args.Length>0&&args[0]=="--scrollbar-test"){ScrollbarAutoHide.Verify(args[1]);return;}if(args.Length>0&&args[0]=="--export-brand"){BrandMark.Export(args[1]);return;}if(args.Length>0&&args[0]=="--self-test"){SelfTest(args[1]);return;}RunDesktop();}catch(Exception ex){if(args.Length>1&&(args[0]=="--photo-test"||args[0]=="--opening-test"||args[0]=="--debug-test"||args[0]=="--scrollbar-test"||args[0]=="--category-test"||args[0]=="--folder-test"||args[0]=="--self-test")){File.WriteAllText(Path.Combine(args[1],args[0]=="--photo-test"?"photo-error.txt":args[0]=="--opening-test"?"opening-error.txt":args[0]=="--debug-test"?"debug-error.txt":args[0]=="--self-test"?"self-error.txt":args[0]=="--folder-test"?"folder-error.txt":args[0]=="--category-test"?"category-error.txt":"scrollbar-error.txt"),ex.ToString());Environment.ExitCode=1;return;}MessageBox.Show(ex.Message,"映集无法启动");}}

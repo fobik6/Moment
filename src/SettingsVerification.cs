@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -11,7 +11,7 @@ public static class SettingsVerification {
  public static void Run(string root,string sample){Directory.CreateDirectory(root);var prefs=new Preferences{Language="en-US",Accent="#83B8FF",Background="#111827",Image=sample,ImageOpacity=.35,Brightness=.65,Interface="frosted"};prefs.Save(root);var loaded=Preferences.Load(root);if(Math.Abs(loaded.Brightness-.65)>.001||loaded.Interface!="frosted"||loaded.Language!="en-US"||loaded.Accent!="#83B8FF"||loaded.Image!=sample||Math.Abs(loaded.ImageOpacity-.35)>.001)throw new Exception("Settings did not persist");SettingsWindow.LoadImage(loaded.Image);bool rejected=false;try{SettingsWindow.ValidateColor("invalid");}catch{rejected=true;}if(!rejected)throw new Exception("Invalid color accepted");Locale.Language=loaded.Language;if(Locale.Get("⚙  设置")!="⚙  Settings")throw new Exception("Language failed");var settings=new SettingsWindow(loaded);Render(settings,820,640,Path.Combine(root,"settings-preview.png"));settings.Close();
 bool savedLight=UiTheme.IsLight;
 try{Locale.Language="zh-CN";UiTheme.SetLight(true);var lightSettings=new SettingsWindow(loaded);DisplayBrightness.Apply(lightSettings,1);Render(lightSettings,820,640,Path.Combine(root,"settings-light.png"));lightSettings.Close();
-SeasonalBackdrop.VerifyTermMotion(root);SeasonPreview.Verify(root);
+SettingsWindow.VerifyUpdateVersion();SeasonalBackdrop.VerifyTermMotion(root);SeasonPreview.Verify(root);
 for(int year=1900;year<=2100;year++)for(int t=0;t<24;t++){
  var day=new DateTime(year,t/2+1,SolarDates.Day(year,t));
  if(SolarDates.Term(day)!=t||SolarDates.Term(day.AddDays(-1))!=(t+23)%24)throw new Exception("Solar term boundary");

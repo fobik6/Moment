@@ -167,10 +167,10 @@ public partial class MainWindow {
  Library undoLibrary;
  DeletedMemory[] undoEntries;
  void SetupTrash(DockPanel row){
-  var recent=Button(CategoryText("最近删除","Recently deleted"),ShowTrash,false);
+  var recent=TrashShortcut();
   undoButton=Button(CategoryText("已移入最近删除 · 撤销","Moved to trash · Undo"),UndoRemoval,false);
   foreach(var b in new[]{recent,undoButton}){
-   b.Height=26;b.Padding=new Thickness(9,0,9,0);b.Margin=new Thickness(0,0,8,0);
+   if(b==undoButton){b.Height=26;b.Padding=new Thickness(9,0,9,0);b.Margin=new Thickness(0,0,8,0);}
    DockPanel.SetDock(b,Dock.Left);row.Children.Add(b);
   }
   undoTimer.Tick+=(s,e)=>ForgetUndo();Closed+=(s,e)=>ForgetUndo();ForgetUndo();
@@ -187,28 +187,6 @@ public partial class MainWindow {
   try{await Task.Factory.StartNew(()=>library.Restore(entries),System.Threading.CancellationToken.None,TaskCreationOptions.None,TaskScheduler.Default);if(musicChannel!=null&&entries.Any(d=>d.Music))musicChannel.ReloadMusic();Refresh();status.Text=CategoryText("已还原","Restored");}
   catch(Exception ex){MessageBox.Show(this,ex.Message);}
   finally{removing=false;root.IsHitTestVisible=true;}
- }
- internal void ShowTrash(){
-  if(removing||importing||(musicChannel!=null&&musicChannel.IsImporting))return;
-  var w=new Window{Owner=this,Title=CategoryText("最近删除 · 保留 30 天","Recently deleted · 30 days"),Width=550,Height=430,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=UiTheme.IsLight?System.Windows.Media.Brushes.White:UiTheme.Brush("#202124")};
-  var panel=new DockPanel{Margin=new Thickness(16)};w.Content=panel;
-  var list=new ListBox{FontSize=14,Background=UiTheme.Wash,Foreground=UiTheme.Text};
-  var actions=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,12,0,0)};
-  DockPanel.SetDock(actions,Dock.Bottom);panel.Children.Add(actions);panel.Children.Add(list);
-  Action reload=()=>{list.ItemsSource=lib.Trash.OrderByDescending(d=>d.DeletedAt).ToList();list.SelectedIndex=0;};
-  Action<int> run=mode=>{
-   var d=list.SelectedItem as DeletedMemory;if(d==null)return;
-   if(mode!=0&&MessageBox.Show(w,mode==1?CategoryText("彻底删除？","Delete permanently?")+" "+d.Item.Name:CategoryText("清空回收站？全部项目将永久删除。","Permanently delete all items?"),w.Title,MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-   try{
-    if(mode==0){lib.Restore(new[]{d});if(d.Music&&musicChannel!=null)musicChannel.ReloadMusic();Refresh();}
-    else foreach(var x in mode==1?new[]{d}:lib.Trash.ToArray())lib.Purge(x);
-   }catch(Exception ex){MessageBox.Show(w,ex.Message);}
-   reload();
-  };
-  actions.Children.Add(Button(CategoryText("还原","Restore"),()=>run(0),true));
-  actions.Children.Add(Button(CategoryText("彻底删除","Delete forever"),()=>run(1),false));
-  actions.Children.Add(Button(CategoryText("清空回收站","Empty trash"),()=>run(2),false));
-  reload();w.ShowDialog();
  }
 }
 }
