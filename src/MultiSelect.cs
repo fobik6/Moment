@@ -230,8 +230,15 @@ public partial class MainWindow {
   await RemoveTargets(targets);
  }
 
- void HandleMainShortcuts(KeyEventArgs e) {
-  if (removing || Keyboard.FocusedElement is TextBox) return;
+ internal static void ClosePreview(object sender,KeyEventArgs e){
+  if(Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is PasswordBox)return;
+  if(e.Key==Key.Escape || (e.Key==Key.Space && Keyboard.Modifiers==ModifierKeys.None)){
+   e.Handled=true;if(!e.IsRepeat)((Window)sender).Close();
+  }
+ }
+ async void HandleMainShortcuts(KeyEventArgs e) {
+  if (librarySearchBox!=null && librarySearchBox.IsKeyboardFocused && Keyboard.Modifiers==ModifierKeys.Control && e.Key==Key.F){librarySearchBox.SelectAll();e.Handled=true;return;}
+  if (removing || Keyboard.FocusedElement is PasswordBox || Keyboard.FocusedElement is TextBox) return;
   var mods = Keyboard.Modifiers;
   if (mods == ModifierKeys.Control && e.Key == Key.O) {
    if (musicVisible && musicChannel != null) musicChannel.Choose(); else Choose();
@@ -240,7 +247,10 @@ public partial class MainWindow {
    SelectAllVisible();
    e.Handled = true;
   } else if (mods == ModifierKeys.Control && e.Key == Key.F) {
-   if (!libraryView) ToggleLibraryView();
+   librarySearchBox.Focus();librarySearchBox.SelectAll();
+   e.Handled=true;
+  } else if(mods==ModifierKeys.Control && e.Key==Key.Z){
+   UndoRemoval();
    e.Handled = true;
   } else if (e.Key == Key.F5) {
    Refresh();
@@ -249,12 +259,12 @@ public partial class MainWindow {
   } else if (e.Key == Key.Escape && selectedIds.Count > 0) {
    ClearSelection();
    e.Handled = true;
-  } else if (e.Key == Key.Delete && selectedIds.Count > 0) {
-   BatchRemoveSelected();
+  } else if (mods==ModifierKeys.None && e.Key == Key.Delete && selectedIds.Count > 0) {
+   if(!e.IsRepeat){e.Handled=true;await RemoveTargets(lib.Items.Where(m=>selectedIds.Contains(m.Id)).ToList());}
    e.Handled = true;
-  } else if (e.Key == Key.Space && selectedIds.Count == 1) {
+  } else if (mods==ModifierKeys.None && e.Key == Key.Space && selectedIds.Count == 1) {
    var m = lib.Items.FirstOrDefault(x => selectedIds.Contains(x.Id));
-   if (m != null) Open(m, false);
+   if (!e.IsRepeat && m != null) Open(m, false);
    e.Handled = true;
   }
  }

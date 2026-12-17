@@ -11,21 +11,6 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace Moment {
-public partial class Library {
- internal void CommitRemoval(HashSet<Memory> targets) {
-  lock(sync) {
-   var before=Items;
-   if(RemoveMemories(targets.Contains)==0)return;
-   try { Save(); }
-   catch { Items=before; RebuildHashIndex(); throw; }
-  }
-  foreach(var item in targets) {
-   try { File.Delete(PathOf(item)); }
-   catch(Exception ex) { AppLog.Write("remove-file",ex); }
-  }
- }
-}
-
 public static class RemovalEffect {
  const int Milliseconds=180;
  internal static Task Play(Border card) {
@@ -79,7 +64,7 @@ public partial class MainWindow {
    if(!libraryView)RemoveVisibleCards(ids);
    try { await commit; }
    catch(Exception ex) { Refresh(); MessageBox.Show(this,ex.Message); return; }
-   selectedIds.ExceptWith(ids);
+   OfferUndo(library,set);selectedIds.ExceptWith(ids);
    UpdateBatchBar();
    if(libraryView||filter=="文档")Refresh();
    else {

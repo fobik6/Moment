@@ -80,6 +80,7 @@ public partial class MainWindow {
   // Commercial 30px bottom status bar
   var statusRow=new DockPanel{VerticalAlignment=VerticalAlignment.Center};
   visibleCount=Text("",11,Muted);visibleCount.VerticalAlignment=VerticalAlignment.Center;visibleCount.Margin=new Thickness(0);DockPanel.SetDock(visibleCount,Dock.Right);statusRow.Children.Add(visibleCount);
+  SetupTrash(statusRow);
   status=Text("就绪 · 内容保存在本机",11,Muted);status.Margin=new Thickness(0);status.VerticalAlignment=VerticalAlignment.Center;statusRow.Children.Add(status);
   bottomBar=new Border{Height=30,Margin=new Thickness(0),Padding=new Thickness(24,0,24,0),Child=statusRow};LiquidGlass.ApplyChrome(bottomBar,14,UiTheme.IsLight,false);
   DockPanel.SetDock(bottomBar,Dock.Bottom);main.Children.Add(bottomBar);

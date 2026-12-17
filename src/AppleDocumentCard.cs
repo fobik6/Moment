@@ -246,7 +246,7 @@ namespace Moment {
     dock.Children.Add(center);
    }
 
-   KeyDown += (s, e) => { if (e.Key == Key.Escape) Close(); };
+   PreviewKeyDown += MainWindow.ClosePreview;
   }
 
   static string BuildFileMeta(string filePath, string badge) {

@@ -20,7 +20,14 @@ internal sealed class MusicLibrary {
  internal string PathOf(MusicItem item){return Path.Combine(Root,item.File);}
  internal void Save(){string path=Path.Combine(Root,"music-library.xml"),temp=path+".tmp";using(var stream=File.Create(temp))new XmlSerializer(typeof(List<MusicItem>)).Serialize(stream,Items);if(File.Exists(path))File.Replace(temp,path,path+".bak");else File.Move(temp,path);}
  internal MusicItem Import(string path){if(!Supports(path))return null;var item=new MusicItem{Id=Guid.NewGuid().ToString("N"),Name=Path.GetFileNameWithoutExtension(path)};item.File="music-"+item.Id+Path.GetExtension(path).ToLowerInvariant();File.Copy(path,PathOf(item));Items.Add(item);try{Save();}catch{Items.Remove(item);File.Delete(PathOf(item));throw;}return item;}
- internal void Remove(MusicItem item){int index=Items.IndexOf(item);if(index<0)return;Items.RemoveAt(index);try{Save();}catch{Items.Insert(index,item);throw;}try{File.Delete(PathOf(item));}catch{}}
+ internal Library Owner;
+ internal Action<Memory> Removed;
+ internal void Remove(MusicItem item){
+  int index=Items.IndexOf(item);if(index<0)return;
+  var owner=Owner??new Library(Root);
+  var memory=owner.TrashMusic(this,item,index);
+  if(Removed!=null)Removed(memory);
+ }
 }
 
 internal sealed partial class MusicChannel:Border {
@@ -28,10 +35,23 @@ internal sealed partial class MusicChannel:Border {
  readonly StackPanel rows=new StackPanel();readonly TextBlock now,titleCount,message;readonly WaveformTrack waveform;readonly Button play;readonly CheckBox repeat;
  MusicItem current;bool playing,importing,disposed;double duration;
  internal bool IsImporting{get{return importing;}}
- internal MusicChannel(string root){
+ internal Button UndoMusic;
+ internal void ReloadMusic(){
+  var fresh=new MusicLibrary(library.Root);
+  library.Items=fresh.Items.Select(x=>library.Items.FirstOrDefault(y=>y.Id==x.Id)??x).ToList();
+  RefreshList();
+ }
+ internal MusicChannel(string root,MainWindow host=null,Library owner=null){
   library=new MusicLibrary(root);Background=Brushes.Transparent;Padding=new Thickness(22);AllowDrop=true;
   var dock=new DockPanel();Child=dock;
   var top=new DockPanel{Margin=new Thickness(0,0,0,20)};DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
+  if(host!=null){
+   library.Owner=owner;library.Removed=m=>host.OfferUndo(owner,new HashSet<Memory>{m});
+   var recent=MainWindow.Button("最近删除",host.ShowTrash,false);
+   UndoMusic=MainWindow.Button("已移入最近删除 · 撤销",host.UndoRemoval,false);
+   UndoMusic.Visibility=Visibility.Collapsed;
+   foreach(var b in new[]{recent,UndoMusic}){DockPanel.SetDock(b,Dock.Right);top.Children.Add(b);}
+  }
   var heading=new StackPanel();heading.Children.Add(eyebrow);label.FontWeight=FontWeights.SemiBold;heading.Children.Add(label);titleCount=MainWindow.Text("",11,UiTheme.Muted);titleCount.Tag=null;heading.Children.Add(titleCount);top.Children.Add(heading);
   var bottom=new StackPanel();
   stage.Child=bottom;DockPanel.SetDock(stage,Dock.Bottom);dock.Children.Add(stage);
@@ -111,7 +131,7 @@ internal sealed partial class MusicChannel:Border {
  void Start(MusicItem item){if(disposed)return;mediaReady=false;player.Close();current=item;duration=0;playing=true;now.Text=item.Name;PaintPlay();waveform.Clear();clock.Text="0:00 / --:--";waveform.Load(library.PathOf(item));player.Open(new Uri(library.PathOf(item)));player.Play();message.Text="本地音乐 · "+Path.GetExtension(item.File).TrimStart('.').ToUpperInvariant();RefreshList();}
  void Toggle(){if(current==null){if(library.Items.Count>0)Start(library.Items[0]);else Choose();return;}if(playing){player.Pause();playing=false;PaintPlay();}else{if(duration>0&&player.Position.TotalSeconds>=duration-.15)player.Position=TimeSpan.Zero;player.Play();playing=true;PaintPlay();}}
  void Move(int direction){if(library.Items.Count==0)return;int index=library.Items.IndexOf(current);Start(library.Items[(index+direction+library.Items.Count)%library.Items.Count]);}
- void Remove(MusicItem item){if(!ConfirmMusicRemoval(item))return;try{library.Remove(item);if(current==item){player.Close();current=null;playing=false;duration=0;waveform.Clear();clock.Text="0:00 / --:--";message.Text="支持拖入本地音乐 · 收藏在本机，随时聆听";now.Text="选择一首音乐，开始聆听";PaintPlay();}RefreshList();}catch(Exception ex){message.Text="移除失败："+ex.Message;}}
+ void Remove(MusicItem item){if(!ConfirmMusicRemoval(item))return;try{if(current==item)player.Close();library.Remove(item);if(current==item){player.Close();current=null;playing=false;duration=0;waveform.Clear();clock.Text="0:00 / --:--";message.Text="支持拖入本地音乐 · 收藏在本机，随时聆听";now.Text="选择一首音乐，开始聆听";PaintPlay();}RefreshList();}catch(Exception ex){message.Text="移除失败："+ex.Message;}}
  void UpdateProgress(){if(current==null)return;double position=player.Position.TotalSeconds;waveform.SetProgress(position,duration);clock.Text=WaveformTrack.Format(position)+" / "+(duration>0?WaveformTrack.Format(duration):"--:--");}
  internal void Pause(){if(playing){player.Pause();playing=false;PaintPlay();}}
  internal void Dispose(){disposed=true;SyncRecord();progress.Stop();player.Close();waveform.Clear();}
@@ -128,7 +148,7 @@ public partial class MainWindow {
  internal static Brush MusicContrast{get{return AccentText();}}
  internal static Color MusicAccent{get{return Accent.Color;}}
  MusicChannel musicChannel;bool musicVisible;Button musicRail;
- void ShowMusicChannel(){try{LeaveTagPage();if(musicChannel==null){musicChannel=new MusicChannel(lib.Root);Grid.SetColumn(musicChannel,2);root.Children.Add(musicChannel);}musicVisible=true;mainView.Visibility=Visibility.Collapsed;musicChannel.Visibility=Visibility.Visible;UpdateRailSelection();}catch(Exception ex){MessageBox.Show(this,ex.Message,"音乐频道");}}
+ void ShowMusicChannel(){try{LeaveTagPage();if(musicChannel==null){musicChannel=new MusicChannel(lib.Root,this,lib);Grid.SetColumn(musicChannel,2);root.Children.Add(musicChannel);}musicVisible=true;mainView.Visibility=Visibility.Collapsed;musicChannel.Visibility=Visibility.Visible;UpdateRailSelection();}catch(Exception ex){MessageBox.Show(this,ex.Message,"音乐频道");}}
  void HideMusicChannel(){if(!musicVisible)return;musicVisible=false;mainView.Visibility=Visibility.Visible;if(musicChannel!=null){musicChannel.Visibility=Visibility.Collapsed;musicChannel.Pause();}}
  void CloseMusicChannel(){HideMusicChannel();if(musicChannel!=null){musicChannel.Dispose();root.Children.Remove(musicChannel);musicChannel=null;}}
 }

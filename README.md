@@ -93,10 +93,18 @@
 自动模式下，WPF 渲染等级低于 Tier 2 或型号未匹配时使用节能档。双显卡选择与具体型号规则见 [GpuAdapter.cs](src/GpuAdapter.cs)。
 
 
+### 07　最近删除与快速预览
+
+移除素材后，点击 5 秒内显示的「撤销」提示即可恢复。也可以打开「最近删除」还原素材，保留原有标签、收纳盒和收藏状态。启动时会清理已删除超过 30 天的项目。彻底删除或清空后无法在应用内恢复。
+
 ## 操作速查
 
 | 位置 | 操作 | 效果 |
 | --- | --- | --- |
+| 选中单个素材 | Space | 快速预览，再按 Space 或 Esc 关闭 |
+| 媒体库 | Ctrl+F | 聚焦搜索框 |
+| 选中素材 | Delete | 移入最近删除 |
+| 媒体库 | Ctrl+Z | 撤销移除 |
 | 照片灯箱 | 滚轮 / 拖动 | 缩放 / 平移 |
 | 照片灯箱 | ← / → | 上一张 / 下一张 |
 | 灯箱、节气预览器 | `Esc` | 关闭当前预览 |
@@ -140,7 +148,7 @@ if ($LASTEXITCODE -eq 0) { Start-Process .\Moment.exe }
 
 ```powershell
 $root = Join-Path $env:TEMP ("Moment-" + [guid]::NewGuid())
-foreach ($test in '--self-test','--folder-test','--photo-test','--tags-test','--project-test') {
+foreach ($test in '--self-test','--folder-test','--photo-test','--tags-test','--project-test','--trash-test') {
     $out = New-Item -ItemType Directory -Path (Join-Path $root $test.TrimStart('-'))
     $process = Start-Process .\Moment.exe -ArgumentList "$test `"$($out.FullName)`"" -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "$test 失败，请检查 $out" }
