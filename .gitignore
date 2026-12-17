@@ -216,3 +216,16 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Moment local library, build and verification output
+Library/
+Moment.exe
+*.bak
+*.log
+_*verify*/
+_*test*/
+bin/
+obj/
+.vs/
+.wrangler/
+node_modules/

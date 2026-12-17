@@ -211,6 +211,12 @@
       header { border-radius: 24px; flex-direction: column; align-items: stretch; }
       .controls { justify-content: space-between; }
     }
+    @media (max-width: 540px) {
+      .container { padding-inline: 14px; }
+      .cta-row { flex-direction: column; align-items: stretch; }
+      .tier { flex-direction: column; align-items: flex-start; border-radius: 16px; }
+      .card { min-width: 0; }
+    }
   </style>
 </head>
 <body>
@@ -248,7 +254,8 @@
         融合 8 种自定义玻璃材质、四季与二十四节气动态画布、自由项目 2×2 收纳盒、3D 黑胶音乐频道与 N/A 全系显卡自适应引擎。
       </p>
       <div class="cta-row">
-        <a class="btn-primary" href="https://github.com/fobik6/ones_workflow" target="_blank" rel="noreferrer">查看 GitHub 源码</a>
+        <a class="btn-primary" href="https://github.com/fobik6/ones_workflow/actions" target="_blank" rel="noreferrer">下载 Windows 构建版</a>
+        <a class="btn-ghost glass" href="https://github.com/fobik6/ones_workflow" target="_blank" rel="noreferrer">查看 GitHub 源码</a>
         <a class="btn-ghost glass" href="#features">探索核心特性</a>
       </div>
     </section>
@@ -304,20 +311,20 @@
 
       <article class="card wide glass">
         <span class="card-tag">硬件自适应引擎</span>
-        <h3>NVIDIA 10–50 系列 & AMD Radeon 全系自动适配</h3>
+        <h3>NVIDIA 10–50 系列 & AMD Radeon 自动适配</h3>
         <p>
-          启动时自动识别本机显卡与双卡优先级，动态调节帧率上限、粒子密度、失焦降频与缩略图并发，老机器流畅不卡顿、新显卡满血呈现。
+          启动时自动识别本机显卡与双卡优先级，动态调节帧率上限、粒子密度、失焦降频与缩略图并发。
         </p>
         <div class="tier-list">
-          <div class="tier"><span>节能档 · GTX 1030–1060 / RX 400–500 / 核显</span><b>30 FPS · 40% 粒子</b></div>
-          <div class="tier"><span>均衡档 · GTX 1660 / RTX 20–3060 / RX 6600–7700</span><b>48 FPS · 70% 粒子</b></div>
-          <div class="tier"><span>高画质 · RTX 3070–5090 / RX 6800–9070 XT</span><b>60 FPS · 100% 粒子</b></div>
+          <div class="tier"><span>节能档 · GT 1030 / GTX 1060 / RX 580</span><b>30 FPS · 40% 粒子</b></div>
+          <div class="tier"><span>均衡档 · GTX 1660 / RTX 3060、4050 / RX 7600</span><b>48 FPS · 70% 粒子</b></div>
+          <div class="tier"><span>高画质 · RTX 3070、4060、5090 / RX 6800、9070 XT</span><b>60 FPS · 100% 粒子</b></div>
         </div>
       </article>
     </section>
 
     <footer>
-      映集 · Moment — 完全本地运行的 .NET Framework 4.0 WPF 桌面应用 · Deployed on Cloudflare Workers
+      映集 · Moment — .NET Framework 4.x WPF 桌面应用 · Deployed on Cloudflare Workers
     </footer>
   </div>
 
