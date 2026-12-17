@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/Moment-logo.png" width="116" alt="映集标志">
+  <img src="Moment-logo.png" width="116" alt="映集标志">
   <h1>映集 · Moment</h1>
   <p><strong>把一场旅行的照片、配乐、短片和手记，收进同一个项目。</strong></p>
   <p>
@@ -7,7 +7,6 @@
     <img src="https://img.shields.io/badge/.NET_Framework-4.0-512BD4?style=flat-square" alt=".NET Framework 4.0">
     <img src="https://img.shields.io/badge/UI-WPF-725AC1?style=flat-square" alt="WPF">
     <a href="https://github.com/fobik6/ones_workflow/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-178465?style=flat-square" alt="v1.0.0 Release"></a>
-    <img src="https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square" alt="Cloudflare Workers">
   </p>
   <p><a href="https://github.com/fobik6/ones_workflow/releases/download/v1.0.0/Moment.exe"><strong>下载 v1.0.0</strong></a>　·　<a href="#快速开始">快速开始</a>　·　<a href="#核心特性">核心特性</a>　·　<a href="#开发指南">开发指南</a></p>
 </div>
@@ -79,7 +78,7 @@
 
 ### 05　让频繁操作保持流畅
 
-[项目官网](public/index.html)列出的深浅色切换参考耗时为 **24.7 ms**，实际表现随设备和内容变化。移除素材时，界面以 **180 ms** 的轻量动画提供反馈，后台异步处理移除任务。缩略图缓存减少重复解码，搜索框则在输入停顿 **180 ms** 后再筛选，避免每次按键都刷新列表。
+深浅色切换参考耗时为 **24.7 ms**，实际表现随设备和内容变化。移除素材时，界面以 **180 ms** 的轻量动画提供反馈，后台异步处理移除任务。缩略图缓存减少重复解码，搜索框则在输入停顿 **180 ms** 后再筛选，避免每次按键都刷新列表。
 
 ### 06　根据显卡调整渲染负载
 
@@ -148,18 +147,6 @@ foreach ($test in '--self-test','--folder-test','--photo-test','--tags-test','--
 }
 Write-Output $root
 ```
-
-### 使用 Cloudflare Workers 部署官网
-
-安装 Node.js LTS 和 npm，在仓库根目录运行以下命令。先用本地地址预览，按 Ctrl+C 停止预览后再登录并部署。
-
-```sh
-npx wrangler@4 dev
-npx wrangler@4 login
-npx wrangler@4 deploy
-```
-
-[wrangler.jsonc](wrangler.jsonc) 将 `public/` 作为静态资源目录，默认 Worker 名称为 `ones-workflow`。在自己的账户部署时可修改 `name`。官网只发布 [首页](public/index.html) 和静态资源，桌面程序由 GitHub 分发。
 
 ## 许可证
 
