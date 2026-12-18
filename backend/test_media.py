@@ -71,9 +71,45 @@ def test(worker):
         raw=subprocess.check_output(worker+["upscale"],input=photo.read_bytes(),timeout=60)
         image=Image.open(BytesIO(raw))
         assert image.size==(798,422) and image.getpixel((20,10))[3]==128
+        # Offline local semantic search (no external URL)
+        offline_payload=dict(mode="search",task="media",model="",files=[
+            dict(path=str(photo),name="海边日落",tags=["旅行"],kind="photo"),
+            dict(path=str(video),name="会议录像",tags=["工作"],kind="video"),
+        ],query="海边 照片",url=None)
+        offline_res=json.loads(subprocess.check_output(worker+["ai"],input=json.dumps(offline_payload).encode()+b"\n",timeout=40))
+        assert offline_res and offline_res[0][0]==0
+        # Persistent daemon mode (serve): ping + palette + upscale progress + quit
+        import struct
+        proc=subprocess.Popen(worker+["serve"],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+        try:
+            def rpc(op,path=None,payload=b""):
+                hdr=json.dumps(dict(op=op,path=path,payload_len=len(payload))).encode("utf-8")
+                proc.stdin.write(struct.pack("<I",len(hdr))+hdr+payload)
+                proc.stdin.flush()
+                progress=[]
+                while True:
+                    frame_hdr=proc.stdout.read(5)
+                    assert len(frame_hdr)==5
+                    status,length=struct.unpack("<BI",frame_hdr)
+                    body=proc.stdout.read(length) if length else b""
+                    if status==2:
+                        progress.append(json.loads(body.decode("utf-8")))
+                        continue
+                    assert status==0, body.decode("utf-8",errors="replace")
+                    return body,progress
+            assert rpc("ping")[0]==b"pong"
+            pal,_=rpc("palette",str(photo))
+            assert pal.startswith(b"#")
+            up_bytes,prog=rpc("upscale",None,photo.read_bytes())
+            assert len(prog)>=1 and Image.open(BytesIO(up_bytes)).size==(798,422)
+            rpc("quit")
+            proc.wait(timeout=10)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
     server.shutdown()
     server.server_close()
-    print("PASS: duplicate, face scan, audio, video, photo, search, routing, review, tiled 2x and alpha")
+    print("PASS: duplicate, face scan, audio, video, photo, search, offline search, daemon serve, routing, review, tiled 2x and alpha")
 
 
 if __name__=="__main__":

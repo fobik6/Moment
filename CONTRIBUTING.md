@@ -12,8 +12,8 @@
 
 1. Fork 本仓库并克隆到本地：
    ```powershell
-   git clone https://github.com/fobik6/ones_workflow.git
-   cd ones_workflow
+   git clone https://github.com/fobik6/Moment.git
+   cd Moment
    ```
 2. 编译桌面客户端：
    ```powershell

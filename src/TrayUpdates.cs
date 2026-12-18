@@ -8,7 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Forms=System.Windows.Forms;
-[assembly:System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly:System.Reflection.AssemblyVersion("1.0.2.0")]
 namespace Moment {
  internal sealed partial class MusicChannel {
   internal bool TrayReady {get{return !disposed&&!importing&&library.Items.Count>0;}}
@@ -80,7 +80,7 @@ namespace Moment {
  }
  public partial class SettingsWindow {
   CheckBox closeToTray;
-  const string ReleaseRoot="https://github.com/fobik6/ones_workflow/releases/";
+  const string ReleaseRoot="https://github.com/fobik6/Moment/releases/";
   static Version ReleaseVersion(Uri uri){
    if(uri==null||!uri.AbsoluteUri.StartsWith(ReleaseRoot+"tag/v",StringComparison.Ordinal))throw new InvalidDataException();
    Version v;

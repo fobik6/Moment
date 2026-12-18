@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -97,20 +97,42 @@ public partial class MainWindow {
   return source.Where(m=>(m.Name??"").IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||m.TagIds.Any(matches.Contains));
  }
  void AddStreamCards(List<Memory> list){
-  if(sortOrder==3){foreach(var m in list)cards.Children.Add(BuildMemoryCard(m));return;}
-  foreach(var group in list.GroupBy(m=>sortOrder==2?m.CategoryId:m.Added.ToString("yyyyMMdd"))){
-   var header=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,cards.Children.Count==0?0:16,0,13)};
-   string label;
-   if(sortOrder==2){
-    var tag=lib.Categories.FirstOrDefault(c=>c.Id==group.Key);
-    label=tag==null?CategoryText("未分类","Uncategorized"):tag.Name;
-    if(tag!=null)header.Children.Add(TagDot(tag.Color));
-   }else label=group.First().Added.ToString(CategoryText("yyyy年M月d日","MMMM d, yyyy"));
-   header.Children.Add(new TextBlock{Text=label,FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=UiTheme.Text});
-   header.Children.Add(new TextBlock{Text=group.Count().ToString(),FontSize=12,Foreground=Muted,Margin=new Thickness(10,4,0,0)});
-   cards.Children.Add(header);
-   foreach(var m in group)cards.Children.Add(BuildMemoryCard(m));
+  var pending=new List<Action>();
+  if(sortOrder==3){
+   foreach(var m in list){var item=m;pending.Add(()=>cards.Children.Add(BuildMemoryCard(item)));}
+  }else{
+   foreach(var group in list.GroupBy(m=>sortOrder==2?m.CategoryId:m.Added.ToString("yyyyMMdd"))){
+    var g=group.ToList();
+    string key=group.Key;
+    pending.Add(()=>{
+     var header=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,cards.Children.Count==0?0:16,0,13)};
+     string label;
+     if(sortOrder==2){
+      var tag=lib.Categories.FirstOrDefault(c=>c.Id==key);
+      label=tag==null?CategoryText("未分类","Uncategorized"):tag.Name;
+      if(tag!=null)header.Children.Add(TagDot(tag.Color));
+     }else label=g[0].Added.ToString(CategoryText("yyyy年M月d日","MMMM d, yyyy"));
+     header.Children.Add(new TextBlock{Text=label,FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=UiTheme.Text});
+     header.Children.Add(new TextBlock{Text=g.Count.ToString(),FontSize=12,Foreground=Muted,Margin=new Thickness(10,4,0,0)});
+     cards.Children.Add(header);
+    });
+    foreach(var m in g){var item=m;pending.Add(()=>cards.Children.Add(BuildMemoryCard(item)));}
+   }
   }
+  const int initialBatch=48;
+  int index=0;
+  while(index<pending.Count&&index<initialBatch)pending[index++]();
+  if(index>=pending.Count)return;
+  var token=thumbnailToken;
+  Action pump=null;
+  pump=()=>{
+   if(token.IsCancellationRequested)return;
+   int end=Math.Min(pending.Count,index+32);
+   while(index<end)pending[index++]();
+   ResizeCards();
+   if(index<pending.Count)Dispatcher.BeginInvoke(pump,System.Windows.Threading.DispatcherPriority.Background);
+  };
+  Dispatcher.BeginInvoke(pump,System.Windows.Threading.DispatcherPriority.Background);
  }
 }
 }

@@ -63,19 +63,24 @@ namespace Moment {
     string scope=selectedIds.Count>0?"已选":"全库";
     string text=new[]{"本机按文件大小与 SHA-256 核对，只列出结果，不删除文件。","本机按正脸外观粗分，结果可能误分，不判断身份，不保存人脸特征。","将发送照片缩略图或每段视频最多 4 张抽帧，需要视觉模型。","将发送完整音频到 API 进行语音转写，使用 whisper-1，超过 24 MB 跳过。","输入要找的内容。仅发送名称、类型、标签与搜索词。"}[k];
     if(k>=2){
+     endpoint=null;
      try{
       string url=(k==3||cloud?preferences.ApiBaseUrl:preferences.LocalLlmEndpoint).Trim().TrimEnd('/');
+      if(string.IsNullOrWhiteSpace(url))throw new UriFormatException();
       if(url.EndsWith("/chat/completions"))url=url.Substring(0,url.Length-17);
       var uri=new Uri(url+(k==3?"/audio/transcriptions":"/chat/completions"));
       endpoint=uri.AbsoluteUri;text+=" 目标 "+uri.Host+"，可能收费。";
-     }catch{text+=" 请检查模型地址。";run.IsEnabled=false;}
+     }catch{
+      if(k==4){text="未配置外部模型，将使用本机离线语义检索（支持中英文同义词、类型、标签与照片主色调匹配）。";}
+      else{text+=" 请检查模型地址。";run.IsEnabled=false;}
+     }
     }
     bool paged=(k==2||k==3)&&candidates.Length>12;
     page.Visibility=paged?Visibility.Visible:Visibility.Collapsed;
     if(paged)batch=candidates.Skip(Math.Max(0,page.SelectedIndex)*12).Take(12).ToArray();
     if(batch.Length==0)run.IsEnabled=false;
     hint.Text=scope+" · "+batch.Length+" 项   "+text;
-    run.Content=k<2?"开始分析":"确认发送";
+    run.Content=k<2?"开始分析":(k==4&&endpoint==null?"离线语义搜索":"确认发送");
     results.Text=string.Join("\r\n",batch.Take(60).Select(x=>x.Name+Path.GetExtension(x.File)))+(batch.Length>60?"\r\n…":"");
    };
    string localQuery=query.Text,semanticQuery="";

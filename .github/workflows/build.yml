@@ -25,27 +25,59 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Moment-Windows
+          name: Moment-Exe
           path: Moment.exe
+          if-no-files-found: error
+
+  portable:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and verify portable Windows package
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          $env:VIRTUAL_ENV = (Resolve-Path .venv).Path
+          & "$env:VIRTUAL_ENV\Scripts\pip.exe" install --upgrade pip
+          & "$env:VIRTUAL_ENV\Scripts\pip.exe" install Pillow numpy opencv-contrib-python-headless pyinstaller
+          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_media.py
+          powershell -ExecutionPolicy Bypass -File .\backend\package.ps1 -OutputZip .\Moment-Windows.zip
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path .\Moment-Windows.zip -PathType Leaf)) {
+            throw 'Portable package build failed'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Moment-Windows-Portable
+          path: Moment-Windows.zip
           if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, portable]
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Moment-Windows
-      - name: Publish Windows executable
+          name: Moment-Exe
+      - uses: actions/download-artifact@v4
+        with:
+          name: Moment-Windows-Portable
+      - name: Publish Windows release assets
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           if (gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" 2>$null) {
-            gh release upload "$env:GITHUB_REF_NAME" Moment.exe --repo "$env:GITHUB_REPOSITORY" --clobber
+            gh release upload "$env:GITHUB_REF_NAME" Moment.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" Moment.exe --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes
+            gh release create "$env:GITHUB_REF_NAME" Moment.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes
           }
