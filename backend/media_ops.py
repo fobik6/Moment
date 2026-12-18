@@ -1,52 +1,189 @@
 ﻿"""Media operations. Paths and facial descriptors stay on the device."""
 import base64
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import sqlite3
-from collections import defaultdict
-from pathlib import Path
+
+from doc_index import DocumentIndex
+from feature_store import FeatureStore, decode_face_vectors, encode_face_vectors, extract_photo_exif
+import library_health
 
 
-def duplicates(files):
+def _worker_threads():
+    return max(1, min(4, os.cpu_count() or 2))
+
+
+def _partial_digest(path, size):
+    """Fast 64 KB head + 64 KB tail fingerprint to avoid reading huge non-matching files in full."""
+    chunk = 65536
+    h = hashlib.blake2b(digest_size=16)
+    with open(path, "rb") as stream:
+        h.update(stream.read(chunk))
+        if size > chunk * 2:
+            stream.seek(size - chunk)
+            h.update(stream.read(chunk))
+        elif size > chunk:
+            h.update(stream.read(size - chunk))
+    return h.digest()
+
+
+def _full_sha256_hex(path):
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _photo_dhash(path):
+    """64-bit difference hash (dHash) for visually similar photo detection."""
+    from PIL import Image, ImageOps
+    with Image.open(path) as img:
+        small = ImageOps.exif_transpose(img).convert("L").resize((9, 8), Image.Resampling.BILINEAR)
+        px = list(small.getdata())
+    bits = 0
+    for row in range(8):
+        base = row * 9
+        for col in range(8):
+            bits = (bits << 1) | (1 if px[base + col] > px[base + col + 1] else 0)
+    return bits
+
+
+def duplicates(files, feature_db=None):
     sizes = defaultdict(list)
-    groups = defaultdict(list)
     result = []
+    stats_map = {}
     for i, item in enumerate(files):
         try:
-            sizes[Path(item["path"]).stat().st_size].append(i)
+            st = Path(item["path"]).stat()
+            sizes[st.st_size].append(i)
+            stats_map[i] = st
         except OSError:
             result.append([i, "文件不可读"])
-    for indices in sizes.values():
-        if len(indices) < 2:
-            continue
-        for i in indices:
-            try:
-                with open(files[i]["path"], "rb") as stream:
-                    groups[hashlib.file_digest(stream, "sha256").digest()].append(i)
-            except OSError:
-                result.append([i, "无法校验"])
-    for number, members in enumerate((g for g in groups.values() if len(g) > 1), 1):
-        result.extend([i, f"完全重复 · 第 {number} 组"] for i in members)
+
+    with FeatureStore(feature_db) as store:
+        # Stage 1 & 2: incremental SHA-256 with partial head+tail pre-filter for uncached same-size files
+        exact_groups = defaultdict(list)
+        need_partial = []
+        for sz, indices in sizes.items():
+            if len(indices) < 2:
+                continue
+            uncached = []
+            for idx in indices:
+                rec = store.get_record(files[idx]["path"], stats_map[idx])
+                if rec and rec.get("sha256"):
+                    exact_groups[rec["sha256"]].append(idx)
+                else:
+                    uncached.append(idx)
+            if uncached:
+                # If some files already have cached sha256, we still need sha256 for uncached same-size peers
+                if len(uncached) == len(indices):
+                    need_partial.extend(uncached)
+                else:
+                    for idx in uncached:
+                        need_partial.append(idx)
+
+        partial_groups = defaultdict(list)
+        if need_partial:
+            def calc_partial(idx):
+                try:
+                    return idx, _partial_digest(files[idx]["path"], stats_map[idx].st_size), None
+                except OSError:
+                    return idx, None, "无法校验"
+            with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+                for idx, digest, err in pool.map(calc_partial, need_partial):
+                    if err:
+                        result.append([idx, err])
+                    else:
+                        partial_groups[(stats_map[idx].st_size, digest)].append(idx)
+
+        # Compute full SHA-256 for partial matches (and any uncached file sharing size with a cached file)
+        cached_sizes = {stats_map[idx].st_size for grp in exact_groups.values() for idx in grp}
+        exact_candidates = []
+        for (sz, _), indices in partial_groups.items():
+            if len(indices) >= 2 or sz in cached_sizes:
+                exact_candidates.extend(indices)
+
+        if exact_candidates:
+            def calc_full(idx):
+                try:
+                    return idx, _full_sha256_hex(files[idx]["path"]), None
+                except OSError:
+                    return idx, None, "无法校验"
+            with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+                for idx, digest, err in pool.map(calc_full, exact_candidates):
+                    if err:
+                        result.append([idx, err])
+                    else:
+                        exact_groups[digest].append(idx)
+                        store.upsert(files[idx]["path"], stats_map[idx], kind=files[idx].get("kind", ""), sha256=digest)
+
+        exact_matched = set()
+        for number, members in enumerate((g for g in exact_groups.values() if len(g) > 1), 1):
+            for i in members:
+                exact_matched.add(i)
+                result.append([i, f"完全重复 · 第 {number} 组"])
+
+        # Stage 3: incremental perceptual dHash near-duplicate detection for remaining photos
+        photo_indices = [i for i, item in enumerate(files) if item.get("kind") == "photo" and i in stats_map and i not in exact_matched]
+        if len(photo_indices) >= 2:
+            hashes = []
+            need_dhash = []
+            for idx in photo_indices:
+                rec = store.get_record(files[idx]["path"], stats_map[idx])
+                if rec and rec.get("dhash"):
+                    hashes.append((idx, int(rec["dhash"], 16)))
+                else:
+                    need_dhash.append(idx)
+            if need_dhash:
+                def calc_dhash(idx):
+                    try:
+                        return idx, _photo_dhash(files[idx]["path"])
+                    except Exception:
+                        return idx, None
+                with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+                    for idx, h in pool.map(calc_dhash, need_dhash):
+                        if h is not None:
+                            hashes.append((idx, h))
+                            store.upsert(files[idx]["path"], stats_map[idx], kind="photo", dhash=f"{h:016x}")
+            hashes.sort(key=lambda x: x[0])
+            visited = set()
+            sim_group_num = 0
+            for a_pos, (i, hi) in enumerate(hashes):
+                if i in visited:
+                    continue
+                cluster = [i]
+                for j, hj in hashes[a_pos + 1:]:
+                    if j not in visited and (hi ^ hj).bit_count() <= 5:
+                        cluster.append(j)
+                        visited.add(j)
+                if len(cluster) > 1:
+                    visited.add(i)
+                    sim_group_num += 1
+                    for idx in cluster:
+                        result.append([idx, f"视觉相似 · 第 {sim_group_num} 组（请核对）"])
     return result
 
 
-def faces(files):
+def faces(files, feature_db=None):
     import cv2 as cv
     import numpy as np
     cv.setNumThreads(2)
-    detector = cv.CascadeClassifier(cv.data.haarcascades + "haarcascade_frontalface_default.xml")
-    if detector.empty():
+    cascade_path = cv.data.haarcascades + "haarcascade_frontalface_default.xml"
+    if cv.CascadeClassifier(cascade_path).empty():
         raise ValueError("missing detector")
-    clahe = cv.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    hog = cv.HOGDescriptor((64, 64), (16, 16), (8, 8), (8, 8), 9)
-    groups = []  # list of [centroid, count, [file_indices]]
-    result = []
-    for i, item in enumerate(files):
+
+    def extract_one(args):
+        idx, path = args
         try:
-            color = cv.imdecode(np.fromfile(item["path"], np.uint8), cv.IMREAD_COLOR)
+            detector = cv.CascadeClassifier(cascade_path)
+            clahe = cv.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            hog = cv.HOGDescriptor((64, 64), (16, 16), (8, 8), (8, 8), 9)
+            color = cv.imdecode(np.fromfile(path, np.uint8), cv.IMREAD_COLOR)
             if color is None:
                 raise ValueError()
             if max(color.shape[:2]) > 1200:
@@ -54,8 +191,8 @@ def faces(files):
                 color = cv.resize(color, None, fx=scale, fy=scale, interpolation=cv.INTER_AREA)
             gray = cv.cvtColor(color, cv.COLOR_BGR2GRAY)
             boxes = detector.detectMultiScale(clahe.apply(gray), 1.12, 6, minSize=(48, 48))
+            descs = []
             for x, y, w, h in boxes:
-                # Crop inner facial region to reduce hair/background noise
                 ix, iy = int(w * 0.12), int(h * 0.12)
                 x0, y0 = x + ix, y + iy
                 x1, y1 = max(x0 + 16, x + w - ix), max(y0 + 16, y + h - iy)
@@ -67,23 +204,57 @@ def faces(files):
                 h_hist /= np.linalg.norm(h_hist) + 1e-8
                 descriptor = np.concatenate([hog_vec * 0.82, h_hist * 0.57])
                 descriptor /= np.linalg.norm(descriptor) + 1e-8
-                best_idx, best_sim = -1, 0.0
-                for g_idx, (center, _, _) in enumerate(groups):
-                    sim = float(center @ descriptor)
-                    if sim > best_sim:
-                        best_sim, best_idx = sim, g_idx
-                if best_idx >= 0 and best_sim >= 0.84:
-                    center, cnt, ids = groups[best_idx]
-                    new_center = (center * cnt + descriptor) / (cnt + 1)
-                    new_center /= np.linalg.norm(new_center) + 1e-8
-                    groups[best_idx][0] = new_center
-                    groups[best_idx][1] = cnt + 1
-                    if i not in ids:
-                        ids.append(i)
-                else:
-                    groups.append([descriptor, 1, [i]])
+                descs.append(descriptor)
+            return idx, descs, None
         except (ValueError, OSError, cv.error):
-            result.append([i, "无法分析"])
+            return idx, None, "无法分析"
+
+    cached_descs = {}
+    need_extract = []
+    stats_map = {}
+    result = []
+
+    with FeatureStore(feature_db) as store:
+        for i, item in enumerate(files):
+            try:
+                st = Path(item["path"]).stat()
+                stats_map[i] = st
+                rec = store.get_record(item["path"], st)
+                if rec and rec.get("faces") is not None:
+                    cached_descs[i] = decode_face_vectors(rec["faces"])
+                else:
+                    need_extract.append((i, item["path"]))
+            except OSError:
+                result.append([i, "无法分析"])
+
+        if need_extract:
+            with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+                for i, descs, err in pool.map(extract_one, need_extract):
+                    if err:
+                        result.append([i, err])
+                    else:
+                        cached_descs[i] = descs
+                        store.upsert(files[i]["path"], stats_map[i], kind="photo", faces=encode_face_vectors(descs))
+
+    groups = []  # list of [centroid, count, [file_indices]]
+    for i in sorted(cached_descs):
+        for descriptor in cached_descs[i]:
+            best_idx, best_sim = -1, 0.0
+            for g_idx, (center, _, _) in enumerate(groups):
+                sim = float(center @ descriptor)
+                if sim > best_sim:
+                    best_sim, best_idx = sim, g_idx
+            if best_idx >= 0 and best_sim >= 0.84:
+                center, cnt, ids = groups[best_idx]
+                new_center = (center * cnt + descriptor) / (cnt + 1)
+                new_center /= np.linalg.norm(new_center) + 1e-8
+                groups[best_idx][0] = new_center
+                groups[best_idx][1] = cnt + 1
+                if i not in ids:
+                    ids.append(i)
+            else:
+                groups.append([descriptor, 1, [i]])
+
     for number, (_, _, members) in enumerate(groups, 1):
         result.extend([i, f"相似人脸 · 第 {number} 组（请核对）"] for i in members)
     return result
@@ -149,51 +320,114 @@ def _load_cached_palettes():
         return {}
 
 
-def local_search(query, files):
+def local_search(query, files, feature_db=None, doc_db=None):
     q = (query or "").strip().lower()
     if not q:
         return []
     tokens = [t for t in re.split(r"[\s,，、;；/|]+", q) if t]
     wanted_kinds = {k for k, words in _CONCEPTS.items() if any(w in q for w in words)}
     wanted_colors = {c for c, words in _COLOR_TERMS.items() if any(w in q for w in words)}
+    want_landscape = any(w in q for w in ("横屏", "横图", "宽屏", "landscape"))
+    want_portrait = any(w in q for w in ("竖屏", "竖图", "人像比例", "portrait"))
+    want_hd = any(w in q for w in ("4k", "高清", "超清", "大图", "hd", "uhd"))
+    year_match = re.search(r"(20\d{2})", q)
+    month_match = re.search(r"(\d{1,2})\s*月", q)
     palettes = _load_cached_palettes() if wanted_colors else {}
+
+    # 1) Incremental SQLite FTS5 full-text search across documents
+    fts_hits = {}
+    try:
+        with DocumentIndex(doc_db) as dindex:
+            dindex.index_files(files)
+            for idx, fts_score, snippet in dindex.search(query, files):
+                fts_hits[idx] = (fts_score, snippet)
+    except Exception:
+        pass
+
     scored = []
-    for i, f in enumerate(files):
-        name = (f.get("name") or "").lower()
-        tags = [str(t).lower() for t in (f.get("tags") or [])]
-        kind = (f.get("kind") or "").lower()
-        ext = Path(f.get("path") or "").suffix.lower().lstrip(".")
-        score = 0.0
-        reasons = []
-        if q in name:
-            score += 5.0
-            reasons.append("名称匹配")
-        if any(q in t for t in tags):
-            score += 4.5
-            reasons.append("标签匹配")
-        for tok in tokens:
-            if tok in name:
-                score += 2.2
-            if any(tok in t for t in tags):
-                score += 2.5
-            if tok == ext:
-                score += 2.0
-                reasons.append("格式匹配")
-        if kind in wanted_kinds:
-            score += 1.8
-            reasons.append("类型匹配")
-        if wanted_colors and kind == "photo" and f.get("path"):
-            try:
-                key = hashlib.sha256(os.fsencode(str(Path(f["path"]).resolve()))).hexdigest()
-                cols = palettes.get(key) or []
-                buckets = {_hex_hue_bucket(c) for c in cols}
-                if buckets & wanted_colors:
-                    score += 3.0
-                    reasons.append("主色调匹配")
-            except OSError:
-                pass
-        if score >= 1.8:
-            scored.append((score, i, " · ".join(dict.fromkeys(reasons)) or "离线语义匹配"))
+    with FeatureStore(feature_db) as fstore:
+        for i, f in enumerate(files):
+            name = (f.get("name") or "").lower()
+            tags = [str(t).lower() for t in (f.get("tags") or [])]
+            kind = (f.get("kind") or "").lower()
+            fpath = f.get("path") or ""
+            ext = Path(fpath).suffix.lower().lstrip(".")
+            score = 0.0
+            reasons = []
+
+            if i in fts_hits:
+                fts_score, snippet = fts_hits[i]
+                score += max(4.5, min(9.0, fts_score))
+                reasons.append(f"正文命中：{snippet}" if snippet else "文档正文命中")
+
+            if q in name:
+                score += 5.0
+                reasons.append("名称匹配")
+            if any(q in t for t in tags):
+                score += 4.5
+                reasons.append("标签匹配")
+            for tok in tokens:
+                if tok in name:
+                    score += 2.2
+                if any(tok in t for t in tags):
+                    score += 2.5
+                if tok == ext:
+                    score += 2.0
+                    reasons.append("格式匹配")
+            if kind in wanted_kinds:
+                score += 1.8
+                reasons.append("类型匹配")
+            if (year_match or month_match) and fpath:
+                try:
+                    dt = datetime.fromtimestamp(Path(fpath).stat().st_mtime)
+                    if year_match and dt.year == int(year_match.group(1)):
+                        score += 2.4
+                        reasons.append(f"{dt.year} 年")
+                    if month_match and dt.month == int(month_match.group(1)):
+                        score += 2.2
+                        reasons.append(f"{dt.month} 月")
+                except OSError:
+                    pass
+            if kind == "photo" and fpath:
+                rec = None
+                try:
+                    st = Path(fpath).stat()
+                    rec = fstore.get_record(fpath, st)
+                    if rec is None or rec.get("width") is None or rec.get("exif") is None:
+                        w, h, exif = extract_photo_exif(fpath)
+                        fstore.upsert(fpath, st, kind="photo", width=w, height=h, exif=exif)
+                        rec = {"width": w, "height": h, "exif": exif}
+                except Exception:
+                    rec = None
+                if rec:
+                    w, h = rec.get("width") or 0, rec.get("height") or 0
+                    if want_landscape and w > h * 1.05:
+                        score += 2.4
+                        reasons.append("横图")
+                    if want_portrait and h > w * 1.05:
+                        score += 2.4
+                        reasons.append("竖图")
+                    if want_hd and max(w, h) >= 2560:
+                        score += 2.4
+                        reasons.append(f"高清 {w}×{h}")
+                    exif = rec.get("exif") or {}
+                    exif_text = " ".join(str(v).lower() for v in exif.values())
+                    if exif_text and any(len(tok) >= 2 and tok in exif_text for tok in tokens):
+                        score += 3.2
+                        cam = exif.get("model") or exif.get("make") or ""
+                        reasons.append(f"EXIF 匹配" + (f" ({cam})" if cam else ""))
+            if wanted_colors and kind == "photo" and fpath:
+                try:
+                    key = hashlib.sha256(os.fsencode(str(Path(fpath).resolve()))).hexdigest()
+                    cols = palettes.get(key) or []
+                    buckets = {_hex_hue_bucket(c) for c in cols}
+                    if buckets & wanted_colors:
+                        score += 3.0
+                        reasons.append("主色调匹配")
+                except OSError:
+                    pass
+            if score >= 1.8:
+                scored.append((score, i, " · ".join(dict.fromkeys(reasons)) or "离线语义匹配"))
     scored.sort(key=lambda x: (-x[0], x[1]))
     return [[i, reason] for _, i, reason in scored[:60]]
 
@@ -253,6 +487,12 @@ def run(config, send, ask):
         return duplicates(files)
     if mode == "faces":
         return faces(files)
+    if mode == "health":
+        return library_health.inspect_library(
+            files,
+            library_root=config.get("root"),
+            repair=bool(config.get("repair", True)),
+        )
     rows = []
     if mode == "search":
         if not config.get("url"):
@@ -269,6 +509,6 @@ def run(config, send, ask):
         try:
             value = transcribe(config, item, send) if mode == "audio" else describe(config, item, send)
             rows.append([i, value or "未提取到内容"])
-        except (ValueError, OSError, KeyError, IndexError):
+        except (ValueError, OSError, KeyError, IndexError, TimeoutError):
             rows.append([i, "处理失败，请检查文件和模型能力"])
     return rows

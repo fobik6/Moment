@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -9,14 +10,33 @@ namespace Moment {
  internal sealed class AiJob {
   readonly object gate=new object();
   Process active;
+  HttpWebRequest activeReq;
   bool stopped;
   internal void Cancel(){
    lock(gate){
     stopped=true;
+    if(activeReq!=null)try{activeReq.Abort();}catch{}
     if(active!=null)try{active.Kill();}catch(InvalidOperationException){}
    }
   }
   internal byte[] Run(object config,byte[] image=null){
+   if(image==null){
+    lock(gate){if(stopped)throw new OperationCanceledException();}
+    try{
+     return BackendService.PostJson("/ai/run",config,180000,req=>{
+      lock(gate){
+       if(stopped){req.Abort();throw new OperationCanceledException();}
+       activeReq=req;
+      }
+     });
+    }catch(OperationCanceledException){throw;}
+    catch(IOException ex){
+     if(ex.Message!=null&&ex.Message.StartsWith("HTTP "))throw;
+     lock(gate){activeReq=null;if(stopped)throw new OperationCanceledException();}
+    }catch{
+     lock(gate){activeReq=null;if(stopped)throw new OperationCanceledException();}
+    }finally{lock(gate){activeReq=null;}}
+   }
    using(var process=new Process{StartInfo=LocalPhoto.Worker("ai")})
    using(var buffer=new MemoryStream()){
     lock(gate){

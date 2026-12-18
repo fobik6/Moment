@@ -21,7 +21,7 @@ namespace Moment {
    var titleBar=new DockPanel{Height=36};top.Children.Add(titleBar);
    var close=MakeCaptionButton("M2,2 L12,12 M12,2 L2,12","关闭",w.Close,true);
    DockPanel.SetDock(close,Dock.Right);titleBar.Children.Add(close);titleBar.Children.Add(Text(caption,18,UiTheme.Text));
-   var mode=new ComboBox{ItemsSource=new[]{"重复文件检测","相似人脸分组","照片与视频识别","音频转文字","语义搜索",CategoryText("\u540d\u79f0\u4e0e\u6807\u7b7e\u641c\u7d22","Search names and tags")},SelectedIndex=5,Margin=new Thickness(0,12,0,8)};
+   var mode=new ComboBox{ItemsSource=new[]{"重复文件检测","相似人脸分组","照片与视频识别","音频转文字","语义搜索",CategoryText("\u540d\u79f0\u4e0e\u6807\u7b7e\u641c\u7d22","Search names and tags"),"媒体库健康体检","后台任务与增量索引"},SelectedIndex=5,Margin=new Thickness(0,12,0,8)};
    top.Children.Add(mode);
    var page=new ComboBox{Margin=new Thickness(0,0,0,8)};
    top.Children.Add(page);
@@ -41,12 +41,12 @@ namespace Moment {
     var music=new MusicLibrary(lib.Root);
     all.AddRange(music.Items.Select(m=>new Memory{Audio=true,Name=m.Name,File=m.File,Id=m.Id}));
    }catch(IOException){note.Text="音乐索引不可用";}
-   var options=new[]{"duplicates","faces","vision","audio","search"};
+   var options=new[]{"duplicates","faces","vision","audio","search","","health","tasks"};
    Memory[] batch=null;string endpoint=null;AiJob active=null;
    bool rebuilding=false;
    Action update=()=>{
     int k=mode.SelectedIndex;
-    query.Visibility=k>=4?Visibility.Visible:Visibility.Collapsed;
+    query.Visibility=(k==4||k==5)?Visibility.Visible:Visibility.Collapsed;
     results.Clear();note.Text="";run.IsEnabled=true;
     if(k==5){
      page.Visibility=Visibility.Collapsed;
@@ -61,8 +61,8 @@ namespace Moment {
     var candidates=all.Where(m=>k==1?m.IsPhoto:k==2?m.IsPhoto||m.Video:k==3?m.Audio:true).ToArray();
     batch=candidates;
     string scope=selectedIds.Count>0?"已选":"全库";
-    string text=new[]{"本机按文件大小与 SHA-256 核对，只列出结果，不删除文件。","本机按正脸外观粗分，结果可能误分，不判断身份，不保存人脸特征。","将发送照片缩略图或每段视频最多 4 张抽帧，需要视觉模型。","将发送完整音频到 API 进行语音转写，使用 whisper-1，超过 24 MB 跳过。","输入要找的内容。仅发送名称、类型、标签与搜索词。"}[k];
-    if(k>=2){
+    string text=new[]{"本机按文件大小、头尾指纹、SHA-256 与感知哈希核对，增量缓存提速，只列出结果，不删除文件。","本机按正脸复合特征分组并持久化缓存，结果可能误分，不判断身份。","将发送照片缩略图或每段视频最多 4 张抽帧，需要视觉模型。","将发送完整音频到 API 进行语音转写，使用 whisper-1，超过 24 MB 跳过。","输入要找的内容。已配置模型时发送名称/标签，未配置时本机离线检索文档正文(FTS5)、EXIF、标签与主色调。","","本机扫描死链、孤儿文件、损坏图片、重复空间占用，并自动清理失效索引缓存与压缩数据库（不删除任何素材）。","将全库照片特征（dHash/EXIF）与文档 FTS5 索引加入持久化后台任务队列，关闭窗口也会继续执行并支持断点续传。"}[k];
+    if(k>=2&&k<=4){
      endpoint=null;
      try{
       string url=(k==3||cloud?preferences.ApiBaseUrl:preferences.LocalLlmEndpoint).Trim().TrimEnd('/');
@@ -71,16 +71,16 @@ namespace Moment {
       var uri=new Uri(url+(k==3?"/audio/transcriptions":"/chat/completions"));
       endpoint=uri.AbsoluteUri;text+=" 目标 "+uri.Host+"，可能收费。";
      }catch{
-      if(k==4){text="未配置外部模型，将使用本机离线语义检索（支持中英文同义词、类型、标签与照片主色调匹配）。";}
+      if(k==4){text="未配置外部模型，将使用本机离线全文与语义检索（支持文档正文 FTS5、EXIF、中英文同义词、标签与主色调）。";}
       else{text+=" 请检查模型地址。";run.IsEnabled=false;}
      }
     }
     bool paged=(k==2||k==3)&&candidates.Length>12;
     page.Visibility=paged?Visibility.Visible:Visibility.Collapsed;
     if(paged)batch=candidates.Skip(Math.Max(0,page.SelectedIndex)*12).Take(12).ToArray();
-    if(batch.Length==0)run.IsEnabled=false;
+    if(batch.Length==0&&k!=6&&k!=7)run.IsEnabled=false;
     hint.Text=scope+" · "+batch.Length+" 项   "+text;
-    run.Content=k<2?"开始分析":(k==4&&endpoint==null?"离线语义搜索":"确认发送");
+    run.Content=k<2?"开始分析":(k==6?"开始体检":(k==7?"启动后台索引":(k==4&&endpoint==null?"离线语义搜索":"确认发送")));
     results.Text=string.Join("\r\n",batch.Take(60).Select(x=>x.Name+Path.GetExtension(x.File)))+(batch.Length>60?"\r\n…":"");
    };
    string localQuery=query.Text,semanticQuery="";
@@ -118,15 +118,26 @@ namespace Moment {
     try{
      var files=batch.Select(x=>new{path=lib.PathOf(x),name=x.Name,kind=x.IsPhoto?"photo":x.Video?"video":x.Audio?"audio":"document",
       tags=lib.Categories.Where(c=>x.TagIds.Contains(c.Id)).Select(c=>c.Name).ToArray()}).ToArray();
-     var request=new{task="media",mode=options[k],url=endpoint,query=query.Text,files,
-      key=k>=2&&(cloud||k==3)?preferences.ApiKey:null,model=cloud?preferences.ApiModel:preferences.LocalLlmModel};
+     if(k==7){
+      await Task.Run(()=>BackendService.PostJson("/tasks/enqueue",new{kind="index_all",payload=new{files,root=lib.Root}}));
+      var listJson=await Task.Run(()=>BackendService.GetJson("/tasks"));
+      if(!w.IsVisible)return;
+      var dict=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(listJson);
+      var arr=dict["tasks"] as object[]??new object[0];
+      results.Text=string.Join("\r\n\r\n",arr.OfType<System.Collections.Generic.Dictionary<string,object>>().Select(t=>
+       "["+t["status"]+"] "+t["kind"]+" ("+t["cursor"]+"/"+t["total"]+")  #"+t["id"]+"\r\n"+t["message"]));
+      note.Text="后台增量索引已入队，可安全关闭窗口，任务将在后台持续运行";
+      return;
+     }
+     var request=new{task="media",mode=options[k],url=k<=4?endpoint:null,query=query.Text,files,root=lib.Root,repair=true,
+      key=k>=2&&k<=4&&(cloud||k==3)?preferences.ApiKey:null,model=cloud?preferences.ApiModel:preferences.LocalLlmModel};
      var bytes=await Task.Run(()=>job.Run(request));
      if(!w.IsVisible)return;
      var rows=new JavaScriptSerializer{MaxJsonLength=32000000}.Deserialize<object[][]>(Encoding.UTF8.GetString(bytes));
-     results.Text=string.Join("\r\n\r\n",rows.Select(row=>{var f=files[Convert.ToInt32(row[0])];return f.name+"   ·   "+Path.GetFileName(f.path)+"\r\n"+row[1];}));
-     note.Text=rows.Length==0?"未找到匹配项":rows.Length+" 条结果 · 可选中文字复制";
+     results.Text=string.Join("\r\n\r\n",rows.Select(row=>{int idx=Convert.ToInt32(row[0]);if(idx<0||idx>=files.Length)return "【体检总览】\r\n"+row[1];var f=files[idx];return f.name+"   ·   "+Path.GetFileName(f.path)+"\r\n"+row[1];}));
+     note.Text=rows.Length==0?"未找到匹配项":(k==6?"媒体库健康体检完成 · 可选中文字复制":rows.Length+" 条结果 · 可选中文字复制");
     }catch(Exception ex){note.Text=ex is IOException?ex.Message:"分析已停止或服务不可用";}
-    finally{active=null;page.IsEnabled=mode.IsEnabled=query.IsEnabled=true;run.Content=k<2?"重新分析":"再次发送";}
+    finally{active=null;page.IsEnabled=mode.IsEnabled=query.IsEnabled=true;run.Content=k<2?"重新分析":(k==6?"再次体检":(k==7?"刷新 / 再次入队":(k==4&&endpoint==null?"离线语义搜索":"再次发送")));}
    };
    w.ShowDialog();
   }

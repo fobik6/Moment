@@ -95,7 +95,7 @@
 
 点击顶部「搜索与分析」图标即可呼出统一面板：
 
-- **本地能力（无需 API）**：名称与标签实时搜索、**离线语义检索**（支持中英文同义词、类型、标签与照片主色调匹配）、SHA-256 重复文件检测（仅列出核对，不自动删除）、改进的本地相似人脸分组（CLAHE + HOG + HSV 复合特征）。
+- **本地能力（无需 API）**：名称与标签实时搜索、**离线全文与语义检索**（SQLite **FTS5** 文档正文检索含命中片段、EXIF、年份/横竖屏、中英文同义词、标签与主色调匹配）、两级快速查重 + **dHash 视觉相似图检测**、改进的本地相似人脸分组（CLAHE + HOG + HSV 复合特征）、**媒体库健康体检**（死链/孤儿/损坏图检测与安全缓存压缩）以及**持久化后台增量索引队列**。
 - **AI 能力（可自配兼容接口）**：多 Agent 意图识别与跨类型分类（图片、视频、文档、音频）、图片内容识别、视频抽帧分析、语音转文字、语义搜索。调用外部模型前会明确提示发送范围，并支持任务取消。
 
 ### 04　SQLite 媒体库与项目收纳
@@ -152,7 +152,7 @@
 | 界面与浏览 | [Program.cs](src/Program.cs) 启动与测试分派，[AppLibraryView.cs](src/AppLibraryView.cs) 组织素材库，[BrowseTools.cs](src/BrowseTools.cs) 时间筛选与工具栏 |
 | 媒体库引擎 | [Catalog.cs](src/Catalog.cs) SQLite 读写与迁移，[Categories.cs](src/Categories.cs) 与 [TagUI.cs](src/TagUI.cs) 标签封面分类 |
 | 影像与分析 | [PhotoEditor.cs](src/PhotoEditor.cs) 修图与色彩卡，[LocalPhoto.cs](src/LocalPhoto.cs) 本地图像处理，[MediaAnalysis.cs](src/MediaAnalysis.cs) 与 [AiService.cs](src/AiService.cs) 分析与 AI 调用 |
-| Python 后端 | [backend/photo.py](backend/photo.py) 图像处理入口，[backend/media_ops.py](backend/media_ops.py) 重复检测/人脸分组/超分，[backend/ai_worker.py](backend/ai_worker.py) 多 Agent 与模型请求 |
+| Python 后端 | [backend/photo.py](backend/photo.py) 入口与羽化超分，[backend/local_server.py](backend/local_server.py) 本地鉴权微服务，[backend/task_queue.py](backend/task_queue.py) 断点续传任务队列，[backend/feature_store.py](backend/feature_store.py) 增量特征库，[backend/doc_index.py](backend/doc_index.py) FTS5 文档全文检索，[backend/library_health.py](backend/library_health.py) 媒体库体检，[backend/media_ops.py](backend/media_ops.py) 与 [backend/ai_worker.py](backend/ai_worker.py) 分析与 AI |
 | 主题与动效 | [ThemeLibrary.cs](src/ThemeLibrary.cs) 配色，[MaterialStyle.cs](src/MaterialStyle.cs) 材质，[SolarCalendar.cs](src/SolarCalendar.cs) 二十四节气 |
 | 文档与项目 | [DocumentBoxes.cs](src/DocumentBoxes.cs) 属性与收纳盒视图，[Projects.cs](src/Projects.cs) 项目归类 |
 | 音乐与查看器 | [MusicChannel.cs](src/MusicChannel.cs)、[MusicStage.cs](src/MusicStage.cs)、[WaveformTrack.cs](src/WaveformTrack.cs)、[PhotoZoomSurface.cs](src/PhotoZoomSurface.cs) |

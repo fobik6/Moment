@@ -8,52 +8,76 @@ import struct
 import sys
 
 _SR_MODEL = None
+_PALETTE_DB = None
+_PALETTE_WRITES = 0
 
 
 def palette(image):
-    image.thumbnail((128, 128))
-    buckets = {}
-    for r, g, b, a in image.convert("RGBA").get_flattened_data():
-        if a < 24:
-            continue
-        key = (r >> 4, g >> 4, b >> 4)
-        total = buckets.setdefault(key, [0, 0, 0, 0])
-        total[0] += 1
-        total[1] += r
-        total[2] += g
-        total[3] += b
+    """Extract up to 5 distinct dominant HEX colors using vectorized NumPy bucketing."""
+    import numpy as np
+    thumb = image.copy()
+    thumb.thumbnail((128, 128))
+    arr = np.asarray(thumb.convert("RGBA"), dtype=np.uint8).reshape(-1, 4)
+    opaque = arr[arr[:, 3] >= 24]
+    if opaque.size == 0:
+        return []
+    rgb = opaque[:, :3].astype(np.int32)
+    keys = ((rgb[:, 0] >> 4) << 8) | ((rgb[:, 1] >> 4) << 4) | (rgb[:, 2] >> 4)
+    uniq, inv, counts = np.unique(keys, return_inverse=True, return_counts=True)
+    r_sum = np.bincount(inv, weights=rgb[:, 0])
+    g_sum = np.bincount(inv, weights=rgb[:, 1])
+    b_sum = np.bincount(inv, weights=rgb[:, 2])
+    order = np.argsort(-counts)
     colors = []
-    for count, r, g, b in sorted(buckets.values(), reverse=True):
-        rgb = (round(r/count), round(g/count), round(b/count))
-        if all(sum((x-y)**2 for x, y in zip(rgb, c)) >= 1024 for c in colors):
-            colors.append(rgb)
-        if len(colors) == 5:
-            break
+    for idx in order:
+        cnt = counts[idx]
+        cand = (int(round(r_sum[idx] / cnt)), int(round(g_sum[idx] / cnt)), int(round(b_sum[idx] / cnt)))
+        if all((cand[0] - c[0]) ** 2 + (cand[1] - c[1]) ** 2 + (cand[2] - c[2]) ** 2 >= 1024 for c in colors):
+            colors.append(cand)
+            if len(colors) == 5:
+                break
     return ["#%02X%02X%02X" % c for c in colors]
 
 
-def indexed_colors(path):
+def _get_palette_db(persistent=False):
+    global _PALETTE_DB
+    if persistent and _PALETTE_DB is not None:
+        return _PALETTE_DB
+    folder = Path(os.environ["LOCALAPPDATA"]) / "Moment"
+    folder.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(folder / "palette-v1.sqlite", timeout=2)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA synchronous=NORMAL")
+    db.execute("CREATE TABLE IF NOT EXISTS colors (id TEXT PRIMARY KEY, modified INTEGER, size INTEGER, palette TEXT, updated INTEGER)")
+    if persistent:
+        _PALETTE_DB = db
+    return db
+
+
+def indexed_colors(path, persistent=False):
+    global _PALETTE_WRITES
     from PIL import Image
     stat = path.stat()
     key = hashlib.sha256(os.fsencode(str(path.resolve()))).hexdigest()
-    folder = Path(os.environ["LOCALAPPDATA"]) / "Moment"
-    folder.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(folder / "palette-v1.sqlite", timeout=1)
+    db = _get_palette_db(persistent=persistent)
     try:
+        row = db.execute("SELECT palette FROM colors WHERE id=? AND modified=? AND size=?",
+                         (key, stat.st_mtime_ns, stat.st_size)).fetchone()
+        if row:
+            return json.loads(row[0])
+        with Image.open(path) as image:
+            colors = palette(image)
         with db:
-            db.execute("CREATE TABLE IF NOT EXISTS colors (id TEXT PRIMARY KEY, modified INTEGER, size INTEGER, palette TEXT, updated INTEGER)")
-            row = db.execute("SELECT palette FROM colors WHERE id=? AND modified=? AND size=?",
-                             (key, stat.st_mtime_ns, stat.st_size)).fetchone()
-            if row:
-                return json.loads(row[0])
-            with Image.open(path) as image:
-                colors = palette(image)
             db.execute("INSERT OR REPLACE INTO colors VALUES(?,?,?,?,unixepoch())",
                        (key, stat.st_mtime_ns, stat.st_size, json.dumps(colors)))
-            db.execute("DELETE FROM colors WHERE rowid IN (SELECT rowid FROM colors ORDER BY updated DESC LIMIT -1 OFFSET 10000)")
-            return colors
+            _PALETTE_WRITES += 1
+            if not persistent or _PALETTE_WRITES >= 50:
+                _PALETTE_WRITES = 0
+                db.execute("DELETE FROM colors WHERE rowid IN (SELECT rowid FROM colors ORDER BY updated DESC LIMIT -1 OFFSET 10000)")
+        return colors
     finally:
-        db.close()
+        if not persistent:
+            db.close()
 
 
 def decode_bytes(path):
@@ -79,6 +103,45 @@ def _get_sr_model(cv):
     return _SR_MODEL
 
 
+def _upscale_feathered(sr, img, np, on_progress=None):
+    """Tiled 2x FSRCNN upscale with linear feathered overlap blending to eliminate tile seams."""
+    h, w = img.shape[:2]
+    step = 384
+    pad = 16
+    acc = np.zeros((h * 2, w * 2, 3), dtype=np.float32)
+    wsum = np.zeros((h * 2, w * 2, 1), dtype=np.float32)
+    ys = list(range(0, h, step))
+    xs = list(range(0, w, step))
+    total = len(ys) * len(xs)
+    done = 0
+    for y in ys:
+        for x in xs:
+            y0, x0 = max(0, y - pad), max(0, x - pad)
+            y1, x1 = min(h, y + step + pad), min(w, x + step + pad)
+            tile = sr.upsample(img[y0:y1, x0:x1]).astype(np.float32)
+            th, tw = tile.shape[:2]
+            wy = np.ones(th, dtype=np.float32)
+            wx = np.ones(tw, dtype=np.float32)
+            ramp = min(pad * 2, th // 2, tw // 2)
+            if ramp > 1:
+                lin = np.linspace(0.0, 1.0, ramp, dtype=np.float32)
+                if y0 > 0:
+                    wy[:ramp] = lin
+                if y1 < h:
+                    wy[-ramp:] = lin[::-1]
+                if x0 > 0:
+                    wx[:ramp] = lin
+                if x1 < w:
+                    wx[-ramp:] = lin[::-1]
+            weight = (wy[:, None] * wx[None, :])[:, :, None]
+            acc[y0 * 2:y1 * 2, x0 * 2:x1 * 2] += tile * weight
+            wsum[y0 * 2:y1 * 2, x0 * 2:x1 * 2] += weight
+            done += 1
+            if on_progress is not None:
+                on_progress(done, total)
+    return np.clip(acc / np.maximum(wsum, 1e-6), 0, 255).astype(np.uint8)
+
+
 def enhance_bytes(data, upscale=False, on_progress=None):
     import cv2 as cv, numpy as np
     cv.setNumThreads(2)
@@ -91,31 +154,23 @@ def enhance_bytes(data, upscale=False, on_progress=None):
     color = cv.cvtColor(src, cv.COLOR_GRAY2BGR) if src.ndim == 2 else src[:, :, :3]
     if color.dtype == np.uint16:
         color = (color / 257).astype(np.uint8)
+    # Gentle white-balance normalization (18% blend) for faded/tinted photos
+    means = color.mean(axis=(0, 1))
+    gray_mean = float(means.mean())
+    if gray_mean > 15 and means.min() > 8:
+        gains = np.clip(gray_mean / means, 0.85, 1.18)
+        balanced = np.clip(color.astype(np.float32) * gains, 0, 255).astype(np.uint8)
+        color = cv.addWeighted(color, 0.82, balanced, 0.18, 0)
     lab = cv.cvtColor(color, cv.COLOR_BGR2LAB)
     l = cv.bilateralFilter(lab[:, :, 0], 5, 16, 3)
     eq = cv.createCLAHE(clipLimit=1.6, tileGridSize=(8, 8)).apply(l)
     light = cv.addWeighted(l, .74, eq, .26, 0)
     lab[:, :, 0] = cv.addWeighted(light, 1.28, cv.GaussianBlur(light, (0, 0), 1.2), -.28, 0)
     out = cv.cvtColor(lab, cv.COLOR_LAB2BGR)
+    h, w = out.shape[:2]
     if upscale:
         sr = _get_sr_model(cv)
-        h, w = out.shape[:2]
-        enlarged = np.empty((h * 2, w * 2, 3), np.uint8)
-        ys = list(range(0, h, 384))
-        xs = list(range(0, w, 384))
-        total = len(ys) * len(xs)
-        done = 0
-        for y in ys:
-            for x in xs:
-                y0, x0 = max(0, y - 16), max(0, x - 16)
-                y1, x1 = min(h, y + 384), min(w, x + 384)
-                y2, x2 = min(h, y1 + 16), min(w, x1 + 16)
-                tile = sr.upsample(out[y0:y2, x0:x2])
-                enlarged[y * 2:y1 * 2, x * 2:x1 * 2] = tile[(y - y0) * 2:(y1 - y0) * 2, (x - x0) * 2:(x1 - x0) * 2]
-                done += 1
-                if on_progress is not None:
-                    on_progress(done, total)
-        out = enlarged
+        out = _upscale_feathered(sr, out, np, on_progress=on_progress)
     if src.ndim == 3 and src.shape[2] == 4:
         alpha = src[:, :, 3]
         if alpha.dtype == np.uint16:
@@ -149,51 +204,65 @@ def _write_frame(stream, status, payload):
 
 def serve():
     """Persistent binary-framed RPC loop over stdin/stdout."""
+    global _PALETTE_DB
     inp = sys.stdin.buffer
     out = sys.stdout.buffer
-    while True:
-        hdr_len_raw = _read_exact(inp, 4)
-        if hdr_len_raw is None:
-            break
-        (hdr_len,) = struct.unpack("<I", hdr_len_raw)
-        if hdr_len == 0 or hdr_len > 1048576:
-            break
-        hdr_raw = _read_exact(inp, hdr_len)
-        if hdr_raw is None:
-            break
-        req = json.loads(hdr_raw.decode("utf-8"))
-        payload_len = int(req.get("payload_len", 0))
-        payload = _read_exact(inp, payload_len) if payload_len > 0 else b""
-        if payload is None:
-            break
-        op = req.get("op", "")
-        if op == "quit":
-            _write_frame(out, 0, b"")
-            break
-        if op == "ping":
-            _write_frame(out, 0, b"pong")
-            continue
-        try:
-            if op == "palette":
-                res = ",".join(indexed_colors(Path(req["path"]))).encode("utf-8")
-                _write_frame(out, 0, res)
-            elif op == "decode":
-                _write_frame(out, 0, decode_bytes(req["path"]))
-            elif op in ("enhance", "upscale"):
-                def progress(done, total):
-                    _write_frame(out, 2, json.dumps({"done": done, "total": total}).encode("utf-8"))
-                res = enhance_bytes(payload, upscale=(op == "upscale"), on_progress=progress if op == "upscale" else None)
-                _write_frame(out, 0, res)
-            else:
-                _write_frame(out, 1, b"Unknown operation")
-        except Exception as exc:
-            _write_frame(out, 1, str(exc).encode("utf-8", errors="replace"))
+    try:
+        while True:
+            hdr_len_raw = _read_exact(inp, 4)
+            if hdr_len_raw is None:
+                break
+            (hdr_len,) = struct.unpack("<I", hdr_len_raw)
+            if hdr_len == 0 or hdr_len > 1048576:
+                break
+            hdr_raw = _read_exact(inp, hdr_len)
+            if hdr_raw is None:
+                break
+            req = json.loads(hdr_raw.decode("utf-8"))
+            payload_len = int(req.get("payload_len", 0))
+            payload = _read_exact(inp, payload_len) if payload_len > 0 else b""
+            if payload is None:
+                break
+            op = req.get("op", "")
+            if op == "quit":
+                _write_frame(out, 0, b"")
+                break
+            if op == "ping":
+                _write_frame(out, 0, b"pong")
+                continue
+            try:
+                if op == "palette":
+                    res = ",".join(indexed_colors(Path(req["path"]), persistent=True)).encode("utf-8")
+                    _write_frame(out, 0, res)
+                elif op == "decode":
+                    _write_frame(out, 0, decode_bytes(req["path"]))
+                elif op in ("enhance", "upscale"):
+                    def progress(done, total):
+                        _write_frame(out, 2, json.dumps({"done": done, "total": total}).encode("utf-8"))
+                    res = enhance_bytes(payload, upscale=(op == "upscale"), on_progress=progress if op == "upscale" else None)
+                    _write_frame(out, 0, res)
+                else:
+                    _write_frame(out, 1, b"Unknown operation")
+            except Exception as exc:
+                _write_frame(out, 1, str(exc).encode("utf-8", errors="replace"))
+    finally:
+        if _PALETTE_DB is not None:
+            try:
+                _PALETTE_DB.close()
+            except Exception:
+                pass
+            _PALETTE_DB = None
 
 
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "serve":
         serve()
+    elif mode == "server":
+        if not getattr(sys, "frozen", False):
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import local_server
+        local_server.main()
     elif mode == "ai":
         if not getattr(sys, "frozen", False):
             sys.path.insert(0, str(Path(__file__).resolve().parent))

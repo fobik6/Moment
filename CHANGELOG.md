@@ -15,6 +15,14 @@
 - **本机离线语义检索**：未配置外部大模型 API 时，自动启用本机离线语义搜索，支持中英文同义词、文件类型、标签及已缓存照片主色调匹配。
 - **人脸分组算法增强**：引入 CLAHE 光照均衡、面部核心区域裁剪、HOG + HSV 复合特征及簇中心动态更新，提升离线分组稳定度。
 
+### Python 后端引擎全面升级
+- **统一本地回环微服务（`local_server.py` + `BackendService.cs`）**：仅绑定 `127.0.0.1` 随机端口 + 256-bit 随机一次性 `X-Moment-Token` 鉴权，统一接管图像处理、媒体分析、AI 转发与任务队列，减少子进程冷启动开销。
+- **持久化增量特征库（`feature_store.py`）**：SQLite WAL 缓存 SHA-256、dHash 感知哈希、分辨率、EXIF、主色调与人脸特征向量，重复查重与人脸分组自动命中缓存。
+- **文档正文提取 + SQLite FTS5 全文检索（`doc_index.py`）**：纯 Python 支持 TXT/Markdown/代码/CSV/DOCX/PPTX/XLSX/EPUB/PDF 正文提取与中英文 FTS5 倒排检索（返回命中片段）。
+- **持久化后台任务队列（`task_queue.py`）**：SQLite WAL 存储任务与逐项断点，支持后台静默增量建索引、暂停/恢复/取消及异常退出断点续传。
+- **媒体库健康体检（`library_health.py`）**：检测死链、0 字节空文件、损坏图片、孤儿文件与重复占用，支持安全清理失效缓存与数据库 `VACUUM`。
+- **算法与鲁棒性提升**：NumPy 向量化取色、FSRCNN 2× 分块线性羽化融合、温和白平衡、两级快速查重 + dHash 视觉近似图检测、有界多线程并发、大模型 `<think>`/Markdown JSON 容错解析与 429/5xx 指数退避重试。
+
 ### 体积精简与工程化
 - **便携包瘦身 27%**：剔除冗余 OpenCV 级联文件与重复 FFmpeg DLL，`Moment-Windows.zip` 由约 96.8 MB 精简至 **70.3 MB**。
 - **CI/CD 完整自动化**：GitHub Actions 新增自动构建与验证完整便携版 `Moment-Windows.zip` 流水线。
