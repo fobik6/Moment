@@ -15,11 +15,14 @@ import threading
 import time
 
 import ai_worker
+from catalog_store import CatalogStore
+import doc_classifier
 from doc_index import DocumentIndex
 from feature_store import FeatureStore
 import media_ops
 import photo
 from task_queue import TaskQueue
+from trash_manager import TrashManager
 
 
 def _setup_logger():
@@ -113,6 +116,8 @@ class MomentLocalServer:
                             "feature_cache_count": f_count,
                             "doc_fts_count": d_count,
                         })
+                    elif self.path == "/library/formats":
+                        self._send_json(200, doc_classifier.supported_formats())
                     elif self.path == "/tasks":
                         self._send_json(200, {"tasks": parent.queue.list_tasks(30)})
                     elif self.path.startswith("/tasks/"):
@@ -167,6 +172,51 @@ class MomentLocalServer:
                             self._send_bytes(200, str(code).encode("ascii"), "text/plain")
                         else:
                             self._send_json(400, {"error": "unsupported task"})
+                    elif self.path == "/library/docs/classify":
+                        self._send_json(200, doc_classifier.classify_batch(data.get("items") or []))
+                    elif self.path == "/library/summary":
+                        root = data["root"]
+                        info = CatalogStore(root).summary()
+                        info["trash"] = len(TrashManager(root).list_trash(purge_expired=False))
+                        self._send_json(200, info)
+                    elif self.path == "/library/query":
+                        res = CatalogStore(data["root"]).query_media(
+                            kind=data.get("kind"),
+                            tag_id=data.get("tag_id"),
+                            project_id=data.get("project_id"),
+                            favorite=data.get("favorite"),
+                            doc_category=data.get("doc_category"),
+                            query=data.get("query"),
+                            sort=data.get("sort", "newest"),
+                        )
+                        self._send_json(200, {"items": res, "total": len(res)})
+                    elif self.path == "/library/media/rename":
+                        self._send_json(200, CatalogStore(data["root"]).rename_media(data["id"], data["name"]))
+                    elif self.path == "/library/media/favorite":
+                        self._send_json(200, CatalogStore(data["root"]).toggle_favorite(data["id"], data.get("value")))
+                    elif self.path == "/library/tags/list":
+                        self._send_json(200, {"categories": CatalogStore(data["root"]).list_categories()})
+                    elif self.path == "/library/tags/create":
+                        self._send_json(200, CatalogStore(data["root"]).create_category(data["name"], data.get("color")))
+                    elif self.path == "/library/tags/rename":
+                        self._send_json(200, CatalogStore(data["root"]).rename_category(data["id"], data["name"], data.get("color")))
+                    elif self.path == "/library/tags/delete":
+                        self._send_json(200, CatalogStore(data["root"]).delete_category(data["id"]))
+                    elif self.path == "/library/tags/toggle":
+                        self._send_json(200, CatalogStore(data["root"]).toggle_tag(data["media_id"], data["category_id"]))
+                    elif self.path == "/library/projects/list":
+                        self._send_json(200, CatalogStore(data["root"]).list_projects())
+                    elif self.path == "/library/projects/move":
+                        self._send_json(200, CatalogStore(data["root"]).move_to_project(data["media_ids"], data.get("project_id", "")))
+                    elif self.path == "/library/trash/list":
+                        entries = TrashManager(data["root"]).list_trash(purge_expired=bool(data.get("purge_expired", True)))
+                        self._send_json(200, {"entries": entries, "total": len(entries)})
+                    elif self.path == "/library/trash/remove":
+                        self._send_json(200, TrashManager(data["root"]).move_to_trash(data["media_ids"]))
+                    elif self.path == "/library/trash/restore":
+                        self._send_json(200, TrashManager(data["root"]).restore(data["media_ids"]))
+                    elif self.path == "/library/trash/purge":
+                        self._send_json(200, TrashManager(data["root"]).purge(data.get("media_ids")))
                     elif self.path == "/tasks/enqueue":
                         task = parent.queue.enqueue(data["kind"], data.get("payload") or {})
                         self._send_json(200, task)

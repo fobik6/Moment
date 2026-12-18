@@ -103,5 +103,15 @@ namespace Moment {
   internal static string GetJson(string path,int timeoutMs=15000){
    return Encoding.UTF8.GetString(Request("GET",path,null,null,timeoutMs));
   }
+
+  internal static Dictionary<string,object> LibrarySummary(string root){
+   var raw=Encoding.UTF8.GetString(PostJson("/library/summary",new{root},15000));
+   return new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(raw);
+  }
+
+  internal static Dictionary<string,object> ClassifyDocuments(object items){
+   var raw=Encoding.UTF8.GetString(PostJson("/library/docs/classify",new{items},15000));
+   return new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(raw);
+  }
  }
 }

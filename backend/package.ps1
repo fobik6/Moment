@@ -9,7 +9,7 @@ $condaBin = Join-Path $basePrefix "Library\bin"
 $buildOrigPath = $env:Path
 try {
     if (Test-Path $condaBin) { $env:Path = "$condaBin;$env:Path" }
-    & "$env:VIRTUAL_ENV\Scripts\python.exe" -I -m PyInstaller --log-level ERROR --paths "$PSScriptRoot" --hidden-import ai_worker --hidden-import media_ops --hidden-import feature_store --hidden-import doc_index --hidden-import library_health --hidden-import task_queue --hidden-import local_server --collect-data cv2 --add-data "$PSScriptRoot\FSRCNN_x2.pb;." --onedir --console --name PhotoWorker --specpath $work --workpath "$work\build" --distpath $dist --exclude-module matplotlib --exclude-module tkinter --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module IPython --exclude-module unittest --exclude-module pydoc --exclude-module doctest "$PSScriptRoot\photo.py"
+    & "$env:VIRTUAL_ENV\Scripts\python.exe" -I -m PyInstaller --log-level ERROR --paths "$PSScriptRoot" --hidden-import ai_worker --hidden-import media_ops --hidden-import feature_store --hidden-import doc_index --hidden-import library_health --hidden-import task_queue --hidden-import local_server --hidden-import doc_classifier --hidden-import catalog_store --hidden-import trash_manager --collect-data cv2 --add-data "$PSScriptRoot\FSRCNN_x2.pb;." --onedir --console --name PhotoWorker --specpath $work --workpath "$work\build" --distpath $dist --exclude-module matplotlib --exclude-module tkinter --exclude-module scipy --exclude-module pandas --exclude-module torch --exclude-module IPython --exclude-module unittest --exclude-module pydoc --exclude-module doctest "$PSScriptRoot\photo.py"
     if($LASTEXITCODE){throw "PhotoWorker build failed"}
 } finally { $env:Path = $buildOrigPath }
 

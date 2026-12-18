@@ -48,6 +48,7 @@ jobs:
           & "$env:VIRTUAL_ENV\Scripts\pip.exe" install --upgrade pip
           & "$env:VIRTUAL_ENV\Scripts\pip.exe" install Pillow numpy opencv-contrib-python-headless pyinstaller
           & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_media.py
+          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_library.py
           powershell -ExecutionPolicy Bypass -File .\backend\package.ps1 -OutputZip .\Moment-Windows.zip
           if ($LASTEXITCODE -ne 0 -or !(Test-Path .\Moment-Windows.zip -PathType Leaf)) {
             throw 'Portable package build failed'
