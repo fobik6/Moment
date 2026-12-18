@@ -2,24 +2,81 @@
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows.Media;
-using Microsoft.Win32;
+using System.Runtime.InteropServices;
+using Forms=System.Windows.Forms;
 
 namespace Moment {
  internal static class GpuAdapter {
   internal static readonly string[] Modes={"auto","eco","balanced","ultra"};
-  internal static readonly int Tier=RenderCapability.Tier>>16;
-  internal static readonly string Name=Detect();
-  internal static readonly string Automatic=Classify(Name,Tier);
-  internal static volatile string Mode=Automatic;
-  internal static bool Eco {get{return Mode=="eco";}}
-  internal static int Workers {get{return Eco?2:Mode=="balanced"?4:6;}}
-  internal static int Fps(bool active){
-   return active?(Eco?30:Mode=="balanced"?48:60):(Eco?8:Mode=="balanced"?12:20);
+  static int Tier;
+  static string Name;
+  static System.Threading.Tasks.Task detection;
+  static volatile int level;
+  static readonly int[] foreground={15,24,24,30,30},background={3,4,5,6,8},blur={2,4,6,9,12};
+  internal static bool Eco {get{return level<=1 || onBattery || lowPower;}}
+  internal static double Density {get{return lowPower?.10:onBattery?.15:.18+.055*level;}}
+  static int SelectLevel(string name,int tier,bool battery,int cores){
+   if(tier<2 || cores<=2)return 0;
+   string group=Classify(name,tier);
+   int quality=group=="eco"?1:group=="balanced"?2:3;
+   if(quality==3 && Regex.IsMatch(name,@"(?i)\b(RTX\s*(30[89]0|40[89]0|50[789]0)|RX\s*(7900|9070))\b"))quality=4;
+   return Math.Min(quality,cores<=4?1:battery?2:4);
   }
-  internal static double Limit(double radius){return Eco?Math.Min(6,radius):radius;}
-  internal static string Normalize(string value){return Array.IndexOf(Modes,value)<0?"auto":value;}
-  internal static string Resolve(string value){return Normalize(value)=="auto"?Automatic:value;}
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+  internal static bool AppForeground(){
+   uint pid;
+   return GetWindowThreadProcessId(GetForegroundWindow(),out pid)!=0 && pid==GetCurrentProcessId();
+  }
 
+  static string screen;
+  static volatile bool onBattery, lowPower;
+  [StructLayout(LayoutKind.Sequential)]
+  struct PowerInfo {
+   public byte ac,flags,percent,saver;
+   public uint remaining,full;
+  }
+  [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out PowerInfo status);
+  static bool Conserve(bool battery,int percent,bool saver){
+   return saver || (battery && percent<=20);
+  }
+  internal static int ThumbnailWidth {get{return lowPower?320:Eco?384:480;}}
+  internal static long CacheBudget {get{return (lowPower?32L:Eco?64L:128L)*1024*1024;}}
+  static int lastScan;
+  internal static void Start(){
+   if(detection==null)Refresh(IntPtr.Zero);
+  }
+  internal static void Refresh(IntPtr hwnd){
+   if(detection!=null&&!detection.IsCompleted)return;
+   var monitor=hwnd==IntPtr.Zero?Forms.Screen.PrimaryScreen:Forms.Screen.FromHandle(hwnd);
+   string device=monitor==null?"":monitor.DeviceName;
+   PowerInfo power;
+   bool known=GetSystemPowerStatus(out power);
+   bool battery=known && power.ac==0;
+   lowPower=known && Conserve(battery,power.percent,power.saver==1);
+   int tier=RenderCapability.Tier>>16;
+   int now=Environment.TickCount;
+   if(device==screen && unchecked((uint)(now-lastScan))<30000){
+    if(onBattery!=battery || Tier!=tier){
+     Tier=tier;
+     onBattery=battery;
+     level=SelectLevel(Name,tier,battery,Environment.ProcessorCount);
+    }
+    return;
+   }
+   screen=device;
+   lastScan=now;
+   Tier=tier;
+   onBattery=battery;
+   detection=System.Threading.Tasks.Task.Run(()=>{
+    Name=Detect(device);
+    level=SelectLevel(Name,tier,battery,Environment.ProcessorCount);
+   });
+  }
+  internal static int Workers {get{return Eco?1:level<=2?2:3;}}
+  internal static int Fps(bool active,int target=0){if(active && target>=10 && target<=60)return target;if(lowPower)return active?15:2;if(onBattery)return active?Math.Min(20,foreground[level]):3;return (active?foreground:background)[level];}
+  internal static double Limit(double radius){return Math.Min(lowPower?2:onBattery?4:blur[level],radius);}
   static Match Model(string name){
    return Regex.Match(name??"", @"\b(GTX|RTX|GT|RX)\s*([0-9]{3,4})(?![0-9])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
   }
@@ -37,27 +94,31 @@ namespace Moment {
    }
    return "eco";
   }
-  static int Rank(string name){
-   return (Model(name).Success?10:Regex.IsMatch(name,@"(?i)NVIDIA|Radeon Pro|Quadro")?6:0)+Array.IndexOf(Modes,Classify(name,2));
+  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+  struct DisplayDevice {
+   public int size;
+   [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string device;
+   [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string adapter;
+   public int flags;
+   [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string id;
+   [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] public string key;
   }
-  static string Detect(){
-   string best="Unknown GPU";
-   try{
-    using(var root=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")){
-     if(root!=null)foreach(string id in root.GetSubKeyNames()){
-      if(!Regex.IsMatch(id,@"^\d{4}$"))continue;
-      try{
-       using(var key=root.OpenSubKey(id)){
-        string name=key==null?null:key.GetValue("DriverDesc") as string;
-        if(!string.IsNullOrWhiteSpace(name)&&(best=="Unknown GPU"||Rank(name)>Rank(best)))best=name;
-       }
-      }catch(UnauthorizedAccessException){}catch(IOException){}catch(System.Security.SecurityException){}
-     }
-    }
-   }catch(UnauthorizedAccessException){}catch(IOException){}catch(System.Security.SecurityException){}
-   return best;
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+  static extern bool EnumDisplayDevices(string device,uint index,ref DisplayDevice info,uint flags);
+  // Budget for the display driving the window. Windows controls GPU offloading.
+  static bool Matches(string screen,string device,int flags){
+   return (flags&1)!=0 && string.Equals(screen,device,StringComparison.OrdinalIgnoreCase);
+  }
+  static string Detect(string screen){
+   var info=new DisplayDevice{size=Marshal.SizeOf(typeof(DisplayDevice))};
+   for(uint i=0;EnumDisplayDevices(null,i,ref info,0);i++){
+    if(Matches(screen,info.device,info.flags))return info.adapter??"Unknown GPU";
+   }
+   return "Unknown GPU";
   }
   internal static void Verify(string root){
+   Start();
+   detection.Wait();
    Directory.CreateDirectory(root);
    string[] groups={
     "GT 1030,GTX 1050,GTX 1050 Ti,GTX 1060,GTX 1650,RX 460,RX 470,RX 480,RX 550,RX 560,RX 570,RX 580,RX 590,RX 5300M,RX 5500 XT,RX 6400,RX 6500 XT,Radeon Vega,Radeon 660M,Radeon 680M,Intel UHD,",
@@ -68,12 +129,15 @@ namespace Moment {
     if(Classify(gpu,2)!=Modes[i+1]||Classify(gpu,1)!="eco")throw new Exception(gpu);
     count++;
    }
-   if(Rank("AMD Radeon(TM) 610M")>=Rank("NVIDIA GeForce RTX 5070 Laptop GPU"))throw new Exception("Adapter selection");
-   foreach(string mode in Modes){
-    new Preferences{PerformanceMode=mode}.Save(root);
-    if(Preferences.Load(root).PerformanceMode!=mode)throw new Exception(mode);
+   if(Matches("internal","external",1)||Matches("internal","internal",0)||!Matches("internal","internal",1))throw new Exception("Adapter selection");
+   var samples=new[]{"Intel UHD","GTX 1050","RTX 3060","RTX 4060","RTX 5070 Laptop GPU"};
+   for(int i=0;i<samples.Length;i++){
+    if(SelectLevel(samples[i],i==0?1:2,false,8)!=i || SelectLevel(samples[i],2,true,8)>2 || SelectLevel(samples[i],0,false,8)!=0)throw new Exception("Rendering level "+i);
    }
-   File.WriteAllText(Path.Combine(root,"gpu.txt"),"PASS "+count+" models/fallbacks, tier fallback, dual GPU, XML modes. "+Name+" Tier "+Tier+" "+Automatic);
+   if(!Conserve(true,20,false)||Conserve(true,255,false)||Conserve(false,10,false)||!Conserve(false,90,true))throw new Exception("Power policy");
+   if(Fps(true,47)!=47||Fps(false,60)!=Fps(false)||Fps(true,61)!=Fps(true))throw new Exception("Custom FPS");
+   if(Fps(true)>30||Fps(false)>8||Workers>3||Limit(60)>12)throw new Exception("Startup rendering budget");
+   File.WriteAllText(Path.Combine(root,"gpu.txt"),"PASS "+count+" models/fallbacks, tier fallback, dual GPU, startup budget. "+Name+" Tier "+Tier+" "+("level "+(level+1)+"/5"));
   }
  }
 }

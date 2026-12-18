@@ -29,6 +29,11 @@ namespace Moment {
        view = musicChannel;
       } else view = (FrameworkElement)cards.Children[0];
       SettingsVerification.Render(view, 1000, 650, Path.Combine(root, "empty-" + language + "-" + kinds[i] + ".png"));
+      if(kinds[i]==RailAction.Folders){
+       if(!TagOverview || cards.Children.Count!=lib.Categories.Count+1 || !HasEmptyText(cards.Children[cards.Children.Count-1],CategoryText("未分类","Uncategorized")))throw new Exception("Missing tag overview");
+       SelectFolder("");
+       view=(FrameworkElement)cards.Children[0];
+      }
       if (!HasEmptyText(view, spec.Title) || !HasEmptyText(view, spec.Hint)) throw new Exception("Missing empty text " + kinds[i]);
      }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -69,10 +69,10 @@ public partial class MainWindow {
   var photoScale=RailFlipScale(window,window.photoRail);
   if(glyph==null||photoScale==null||!photoScale.HasAnimatedProperties||(double)photoScale.GetAnimationBaseValue(ScaleTransform.ScaleXProperty)!=1.0||Math.Abs(glyph.RenderTransformOrigin.X-0.5)>0.001||Math.Abs(glyph.RenderTransformOrigin.Y-0.5)>0.001)throw new Exception("Rail click did not start centered icon flip animation");
   window.favoriteNav.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-  window.recentRail.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-  if(!window.recentOnly||window.favorites||window.filter!="全部"||window.railHost.Children.Count!=overlays)throw new Exception("Rapid navigation accumulated overlays or stale selection");
-  if(!RailFlipActive(window,window.recentRail))throw new Exception("Rapid navigation lost icon flip feedback");
-  window.Refresh();if(!RailFlipActive(window,window.recentRail))throw new Exception("Refresh interrupted icon flip feedback");
+  window.folderRail.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+  if(!window.folderRailSelected||window.favorites||window.filter!="全部"||window.railHost.Children.Count!=overlays)throw new Exception("Rapid navigation accumulated overlays or stale selection");
+  if(!RailFlipActive(window,window.folderRail))throw new Exception("Rapid navigation lost icon flip feedback");
+  window.Refresh();if(!RailFlipActive(window,window.folderRail))throw new Exception("Refresh interrupted icon flip feedback");
   // Hidden windows do not produce render frames; the legacy overlay must still stay idle.
   var frame=new DispatcherFrame();var timeout=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(850)};timeout.Tick+=(s,e)=>{timeout.Stop();frame.Continue=false;};timeout.Start();Dispatcher.PushFrame(frame);
   if(window.railWave.Running)throw new Exception("Legacy wave overlay started during icon flip navigation");

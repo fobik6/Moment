@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Data;
@@ -45,7 +45,7 @@ namespace Moment {
     "M2,3 H18 Q19,3 19,5 V13 Q19,14 18,14 H2 Q1,14 1,13 V5 Q1,3 2,3 Z M10,14 V18 M6,18 H14",
     "M1,6 V4 Q1,3 3,3 H8 L10,6 H17 Q19,6 19,8 V15 Q19,17 17,17 H3 Q1,17 1,15 Z",
     "M9,2 Q10,10 17,11 Q10,12 9,19 Q8,12 1,11 Q8,10 9,2 Z M16,1 V6 M13.5,3.5 H18.5",
-    "M1,10 A9,9 0 1 0 19,10 A9,9 0 1 0 1,10 M1,10 H19 M10,1 C4,5 4,15 10,19 C16,15 16,5 10,1 Z","M1 10 A6 6 0 1 0 13 10 A6 6 0 1 0 1 10 M7 10 A6 6 0 1 0 19 10 A6 6 0 1 0 7 10","M1 10 A9 9 0 1 0 19 10 A9 9 0 1 0 1 10 M10 9 V15 M10 5 V5.5"};
+    "M1,10 A9,9 0 1 0 19,10 A9,9 0 1 0 1,10 M1,10 H19 M10,1 C4,5 4,15 10,19 C16,15 16,5 10,1 Z","M1 10 A6 6 0 1 0 13 10 A6 6 0 1 0 1 10 M7 10 A6 6 0 1 0 19 10 A6 6 0 1 0 7 10","M1 10 A9 9 0 1 0 19 10 A9 9 0 1 0 1 10 M10 9 V15 M10 5 V5.5","M1 4 H19 V16 H1 Z M4 8 H5 M8 8 H9 M12 8 H13 M16 8 H16.5 M6 12 H14"};
    var row=new StackPanel{Orientation=Orientation.Horizontal};
    var symbol=new System.Windows.Shapes.Path{Data=Geometry.Parse(shapes[index]),Width=20,Height=20,StrokeThickness=1.55,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Margin=new Thickness(0,0,10,0),VerticalAlignment=VerticalAlignment.Center};
    symbol.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new Binding("Foreground"){Source=button});

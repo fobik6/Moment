@@ -18,12 +18,6 @@ namespace Moment {
   internal static UIElement BuildEmptyStateArtwork(RailAction kind, string accentHex) {
    var accent = B(accentHex);
    var card = new Grid { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center };
-   var backGlow = new Border {
-    Width = 84, Height = 84, CornerRadius = new CornerRadius(24),
-    RenderTransformOrigin = new Point(0.5, 0.5),
-    RenderTransform = new RotateTransform(-6),
-    Background = new SolidColorBrush(Color.FromArgb(UiTheme.IsLight ? (byte)26 : (byte)42, accent.Color.R, accent.Color.G, accent.Color.B))
-   };
    var frontTile = new Border {
     Width = 84, Height = 84, CornerRadius = new CornerRadius(24),
     BorderThickness = new Thickness(1),
@@ -45,7 +39,6 @@ namespace Moment {
    if (kind == RailAction.Favorites)
     glyph.Fill = new SolidColorBrush(Color.FromArgb(46, accent.Color.R, accent.Color.G, accent.Color.B));
    frontTile.Child = glyph;
-   card.Children.Add(backGlow);
    card.Children.Add(frontTile);
    return card;
   }
@@ -53,10 +46,7 @@ namespace Moment {
   UIElement BuildContextualEmptyState(EmptyStateSpec spec) {
    var shell = new Border {
     Tag = "empty",
-    CornerRadius = new CornerRadius(16),
-    Background = EmptyCanvasSurface,
-    BorderBrush = UiTheme.CardBorder,
-    BorderThickness = new Thickness(1),
+    Background = Brushes.Transparent,
     Padding = new Thickness(36, 34, 36, 34)
    };
    var content = new StackPanel {
@@ -97,6 +87,11 @@ namespace Moment {
    hint.LineHeight = 20;
    content.Children.Add(hint);
 
+   if(spec.Kind==RailAction.Home){
+    var smart=Button(CategoryText("智能整理","AI sort"),StartSmartSort,false);
+    smart.HorizontalAlignment=HorizontalAlignment.Center;smart.Margin=new Thickness(0,14,0,0);
+    content.Children.Add(smart);
+   }
    shell.Child = content;
    shell.Width = Math.Max(300, Width - root.ColumnDefinitions[0].Width.Value - 110);
    shell.MinHeight = 360;

@@ -25,6 +25,15 @@ public partial class Library {
  static readonly XmlSerializer trashXml=new XmlSerializer(typeof(DeletedMemory));
  void LoadTrash(){
   if(!Directory.Exists(Bin))return;
+  // A crash can leave a sidecar missing. Recover only when the stored file exists.
+  using(var input=Catalog.Read(Root,"trash")){
+   if(input!=null)foreach(var entry in (List<DeletedMemory>)new XmlSerializer(typeof(List<DeletedMemory>)).Deserialize(input)){
+    var m=entry.Item;
+    if(m==null||string.IsNullOrEmpty(m.File)||m.File.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
+       !File.Exists(Stored(m))||File.Exists(Record(m)))continue;
+    using(var output=new FileStream(Record(m),FileMode.CreateNew,FileAccess.Write))trashXml.Serialize(output,entry);
+   }
+  }
   MusicLibrary music=null;
   foreach(string file in Directory.GetFiles(Bin,"*.deleted.xml")){
    try{
@@ -59,7 +68,7 @@ public partial class Library {
    music.Items.RemoveAt(index);
    try{music.Save();}
    catch{music.Items.Insert(index,item);File.Move(Stored(m),PathOf(m));File.Delete(Record(m));throw;}
-   Trash.Add(d);return m;
+   Trash.Add(d);Catalog.Bin(Root,Trash);return m;
   }
  }
  void RestoreMusic(DeletedMemory d){
@@ -67,7 +76,7 @@ public partial class Library {
   music.Items.Insert(Math.Max(0,Math.Min(d.Position,music.Items.Count)),new MusicItem{Id=m.Id,File=m.File,Name=m.Name});
   File.Move(Stored(m),PathOf(m));
   try{music.Save();}catch{File.Move(PathOf(m),Stored(m));throw;}
-  Trash.Remove(d);
+  Trash.Remove(d);Catalog.Bin(Root,Trash);
   try{File.Delete(Record(m));}catch(Exception ex){AppLog.Write("trash-record",ex);}
  }
  internal void CommitRemoval(HashSet<Memory> targets){
@@ -88,7 +97,7 @@ public partial class Library {
     }
     if(RemoveMemories(targets.Contains)==0)return;
     Save();
-    Trash.AddRange(staged);
+    Trash.AddRange(staged);Catalog.Bin(Root,Trash);
    }catch{
     Items=before;RebuildHashIndex();
     foreach(var d in staged)try{
@@ -124,12 +133,13 @@ public partial class Library {
     Trash.Remove(d);
     try{File.Delete(Record(d.Item));}catch(Exception ex){AppLog.Write("trash-record",ex);}
    }
+   Catalog.Bin(Root,Trash);
   }
  }
  internal void Purge(DeletedMemory d){
   lock(sync){
    if(!Trash.Contains(d))return;
-   File.Delete(Stored(d.Item));File.Delete(Record(d.Item));Trash.Remove(d);
+   File.Delete(Stored(d.Item));File.Delete(Record(d.Item));Trash.Remove(d);Catalog.Bin(Root,Trash);
   }
  }
  internal static void TestTrash(string root){
@@ -167,12 +177,9 @@ public partial class MainWindow {
  Library undoLibrary;
  DeletedMemory[] undoEntries;
  void SetupTrash(DockPanel row){
-  var recent=TrashShortcut();
   undoButton=Button(CategoryText("已移入最近删除 · 撤销","Moved to trash · Undo"),UndoRemoval,false);
-  foreach(var b in new[]{recent,undoButton}){
-   if(b==undoButton){b.Height=26;b.Padding=new Thickness(9,0,9,0);b.Margin=new Thickness(0,0,8,0);}
-   DockPanel.SetDock(b,Dock.Left);row.Children.Add(b);
-  }
+  undoButton.Height=26;undoButton.Padding=new Thickness(9,0,9,0);undoButton.Margin=new Thickness(0,0,8,0);
+  DockPanel.SetDock(undoButton,Dock.Left);row.Children.Add(undoButton);
   undoTimer.Tick+=(s,e)=>ForgetUndo();Closed+=(s,e)=>ForgetUndo();ForgetUndo();
  }
  void ForgetUndo(){undoTimer.Stop();if(musicChannel!=null)musicChannel.UndoMusic.Visibility=Visibility.Collapsed;undoButton.Visibility=Visibility.Collapsed;undoEntries=null;undoLibrary=null;}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,10 +15,10 @@ public class MusicItem {public string Id;public string Name;public string File;}
 internal sealed class MusicLibrary {
  internal readonly string Root;
  internal List<MusicItem> Items=new List<MusicItem>();
- internal MusicLibrary(string root){Root=root;Directory.CreateDirectory(root);string index=Path.Combine(root,"music-library.xml");if(File.Exists(index)){using(var stream=File.OpenRead(index))Items=(List<MusicItem>)new XmlSerializer(typeof(List<MusicItem>)).Deserialize(stream);if(Items==null||Items.Any(x=>x==null||string.IsNullOrWhiteSpace(x.Id)||string.IsNullOrWhiteSpace(x.File)||Path.GetFileName(x.File)!=x.File||x.File.IndexOfAny(Path.GetInvalidFileNameChars())>=0)||Items.Select(x=>x.Id).Distinct().Count()!=Items.Count)throw new IOException("音乐记录损坏，请保留媒体库并恢复 music-library.xml.bak。");}}
+ internal MusicLibrary(string root){Root=root;Directory.CreateDirectory(root);string index=Path.Combine(root,"music-library.xml");using(var stream=Catalog.Open(index,"music"))if(stream!=null){Items=(List<MusicItem>)new XmlSerializer(typeof(List<MusicItem>)).Deserialize(stream);if(Items==null||Items.Any(x=>x==null||string.IsNullOrWhiteSpace(x.Id)||string.IsNullOrWhiteSpace(x.File)||Path.GetFileName(x.File)!=x.File||x.File.IndexOfAny(Path.GetInvalidFileNameChars())>=0)||Items.Select(x=>x.Id).Distinct().Count()!=Items.Count)throw new IOException("音乐记录损坏，请保留媒体库并恢复 music-library.xml.bak。");}Catalog.Migrate(root,"music-library.xml","music");}
  internal static bool Supports(string path){return new[]{".mp3",".wav",".wma",".m4a",".aac"}.Contains(Path.GetExtension(path).ToLowerInvariant());}
  internal string PathOf(MusicItem item){return Path.Combine(Root,item.File);}
- internal void Save(){string path=Path.Combine(Root,"music-library.xml"),temp=path+".tmp";using(var stream=File.Create(temp))new XmlSerializer(typeof(List<MusicItem>)).Serialize(stream,Items);if(File.Exists(path))File.Replace(temp,path,path+".bak");else File.Move(temp,path);}
+ internal void Save(){Catalog.Save(Path.Combine(Root,"music-library.xml"),"music",Items);}
  internal MusicItem Import(string path){if(!Supports(path))return null;var item=new MusicItem{Id=Guid.NewGuid().ToString("N"),Name=Path.GetFileNameWithoutExtension(path)};item.File="music-"+item.Id+Path.GetExtension(path).ToLowerInvariant();File.Copy(path,PathOf(item));Items.Add(item);try{Save();}catch{Items.Remove(item);File.Delete(PathOf(item));throw;}return item;}
  internal Library Owner;
  internal Action<Memory> Removed;

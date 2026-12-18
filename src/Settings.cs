@@ -9,16 +9,18 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 namespace Moment {
 public class Preferences {
- public string PerformanceMode="auto";
+ 
  public string DayAccent,DayBackground;
  public MomentPalette[] Themes;
  internal string LightInk{get{return DayAccent??Accent;}}
  internal string LightBase{get{return DayBackground??"#F2F2F7";}}
  public MaterialStyle[] Materials;
  internal MaterialStyle Material {get{int i=MaterialStyle.Index(Interface);return Materials!=null&&Materials.Length==8&&Materials[i]!=null&&Materials[i].Key==Interface?Materials[i]:MaterialStyle.Preset(i);}}
- public string Language="zh-CN",Accent=UiTheme.DefaultAccent,Background=UiTheme.DefaultBackground,Image="",Interface="glass",VisualMode="dark";public double ImageOpacity=.25;public double Brightness=1;public bool DynamicRendering=true;public bool Feedback=true,StartWithWindows=false,CloseToTray=false;public string LibraryPath="";public double RailAutoHideSeconds=0;public bool RailDelayConfigured;public bool TagDrawerEnabled=true;
+ public string Language="zh-CN",Accent=UiTheme.DefaultAccent,Background=UiTheme.DefaultBackground,Image="",Interface="glass",VisualMode="dark";public double ImageOpacity=.25;public double Brightness=1;public bool DynamicRendering=true;public int BackgroundFps;public bool Feedback=true,StartWithWindows=false,CloseToTray=false;public string LibraryPath="";public double RailAutoHideSeconds=0;public bool RailDelayConfigured;public bool TagDrawerEnabled=true;
+ public string Shortcuts="";
+ public string ImageEditModel="gpt-image-1";
  public string AiProvider="local",LocalLlmEndpoint="http://localhost:11434/v1",LocalLlmModel="qwen2.5:7b",ApiBaseUrl="https://api.openai.com/v1",ApiKey="",ApiModel="gpt-4o-mini";
- public static Preferences Load(string root){try{using(var s=File.OpenRead(Path.Combine(root,"settings.xml"))){var preferences=(Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(s);if(preferences==null)return new Preferences();if(preferences.DayAccent==null&&(preferences.Accent=="#A9B7FF"||preferences.Accent=="#B0D9C5"||preferences.Accent=="#D4A373"))preferences.Accent=UiTheme.DefaultAccent;if(preferences.DayBackground==null&&(preferences.Background=="#101322"||preferences.Background=="#101719"||preferences.Background=="#141416"))preferences.Background=UiTheme.DefaultBackground;preferences.VisualMode=VisualModes.Normalize(preferences.VisualMode);preferences.Brightness=DisplayBrightness.Clamp(preferences.Brightness);preferences.ImageOpacity=double.IsNaN(preferences.ImageOpacity)||double.IsInfinity(preferences.ImageOpacity)?.25:Math.Max(.05,Math.Min(.65,preferences.ImageOpacity));try{SettingsWindow.ValidateColor(preferences.Accent);}catch{preferences.Accent=UiTheme.DefaultAccent;}try{SettingsWindow.ValidateColor(preferences.Background);}catch{preferences.Background=UiTheme.DefaultBackground;}try{SettingsWindow.ValidateColor(preferences.LightInk);SettingsWindow.ValidateColor(preferences.LightBase);}catch{preferences.DayAccent=preferences.DayBackground=null;}preferences.Language=preferences.Language=="en-US"?"en-US":"zh-CN";preferences.Interface=MaterialStyle.Keys[MaterialStyle.Index(preferences.Interface)];preferences.Materials=MaterialStyle.Copy(preferences.Materials);preferences.RailAutoHideSeconds=!preferences.RailDelayConfigured&&preferences.RailAutoHideSeconds==30?0:RailAutoHide.Seconds(preferences.RailAutoHideSeconds);preferences.PerformanceMode=GpuAdapter.Normalize(preferences.PerformanceMode);return preferences;}}catch{return new Preferences();}}
+ public static Preferences Load(string root){try{using(var s=File.OpenRead(Path.Combine(root,"settings.xml"))){var preferences=(Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(s);if(preferences==null)return new Preferences();if(preferences.DayAccent==null&&(preferences.Accent=="#A9B7FF"||preferences.Accent=="#B0D9C5"||preferences.Accent=="#D4A373"))preferences.Accent=UiTheme.DefaultAccent;if(preferences.DayBackground==null&&(preferences.Background=="#101322"||preferences.Background=="#101719"||preferences.Background=="#141416"))preferences.Background=UiTheme.DefaultBackground;preferences.VisualMode=VisualModes.Normalize(preferences.VisualMode);preferences.Brightness=DisplayBrightness.Clamp(preferences.Brightness);preferences.ImageOpacity=double.IsNaN(preferences.ImageOpacity)||double.IsInfinity(preferences.ImageOpacity)?.25:Math.Max(.05,Math.Min(.65,preferences.ImageOpacity));try{SettingsWindow.ValidateColor(preferences.Accent);}catch{preferences.Accent=UiTheme.DefaultAccent;}try{SettingsWindow.ValidateColor(preferences.Background);}catch{preferences.Background=UiTheme.DefaultBackground;}try{SettingsWindow.ValidateColor(preferences.LightInk);SettingsWindow.ValidateColor(preferences.LightBase);}catch{preferences.DayAccent=preferences.DayBackground=null;}preferences.Language=preferences.Language=="en-US"?"en-US":"zh-CN";preferences.Interface=MaterialStyle.Keys[MaterialStyle.Index(preferences.Interface)];preferences.Materials=MaterialStyle.Copy(preferences.Materials);preferences.RailAutoHideSeconds=!preferences.RailDelayConfigured&&preferences.RailAutoHideSeconds==30?0:RailAutoHide.Seconds(preferences.RailAutoHideSeconds);return preferences;}}catch{return new Preferences();}}
  internal Preferences Snapshot(){var copy=(Preferences)MemberwiseClone();copy.Materials=MaterialStyle.Copy(Materials);return copy;}
  public void Save(string root){string path=Path.Combine(root,"settings.xml"),temp=path+".tmp";using(var s=File.Create(temp))new XmlSerializer(typeof(Preferences)).Serialize(s,this);if(File.Exists(path))Library.ReplaceMetadata(temp,path);else File.Move(temp,path);}
 }
@@ -29,10 +31,10 @@ public static class Locale {
  public static string Get(string t){string value;return Language=="en-US"&&words.TryGetValue(t,out value)?value:t;}
 }
 public partial class SettingsWindow:Window {
- public Action<double> BrightnessPreview;public Preferences Result;string selectedImage;TextBox accent,background;TextBlock imageName,errorLine;ComboBox performance,language,railAutoHide,aiProviderChoice;Slider opacity,brightnessSlider;CheckBox dynamicRendering,feedback,startup,tagDrawerToggle;TextBox libraryPath,localLlmEndpoint,localLlmModel,apiBaseUrl,apiModel;PasswordBox apiKeyBox;
+ public Action<double> BrightnessPreview;public Preferences Result;string selectedImage;TextBox accent,background;TextBlock imageName,errorLine;ComboBox language,railAutoHide,aiProviderChoice;Slider opacity,brightnessSlider,fpsSlider;CheckBox autoFps;CheckBox dynamicRendering,feedback,startup,tagDrawerToggle;TextBox libraryPath,localLlmEndpoint,localLlmModel,apiBaseUrl,apiModel,imageEditModel;PasswordBox apiKeyBox;
  public SettingsWindow(Preferences initial){
   MainWindow.ModernInputs(this);DesktopChrome.InstallFrameless(this,42);
-  Title=Locale.Get("设置");Width=820;Height=640;MinWidth=680;MinHeight=500;
+  Title=Locale.Get("设置");Width=820;Height=640;MinWidth=680;MinHeight=500;DesktopChrome.FitWorkArea(this);
   WindowStartupLocation=WindowStartupLocation.CenterOwner;
   Background=UiTheme.Brush(UiTheme.DefaultBackground);Foreground=UiTheme.Text;
   FontFamily=new FontFamily("Microsoft YaHei UI");selectedImage=initial.Image;
@@ -100,25 +102,28 @@ public partial class SettingsWindow:Window {
   dispCard.Children.Add(SettingRow(renderLabel,T("控制四季、节气、流光和鼠标跟随。关闭后保留静态背景。","Animate seasonal effects, lighting and pointer glow. Turn off for a static background."),dynamicRendering,true));
   dynamicRendering.Checked+=(s,e)=>EditStyle();
   dynamicRendering.Unchecked+=(s,e)=>EditStyle();
+  var fpsBox=new StackPanel{Orientation=Orientation.Horizontal,IsEnabled=initial.DynamicRendering};
+  bool custom=initial.BackgroundFps>=10 && initial.BackgroundFps<=60;
+  autoFps=new CheckBox{Content=T("自动","Auto"),IsChecked=!custom,VerticalAlignment=VerticalAlignment.Center,Foreground=UiTheme.Muted};
+  fpsSlider=new Slider{Minimum=10,Maximum=60,Value=custom?initial.BackgroundFps:30,TickFrequency=1,IsSnapToTickEnabled=true,Width=110,Margin=new Thickness(10,0,6,0),VerticalAlignment=VerticalAlignment.Center,IsEnabled=custom};
+  string fpsLabel=T("背景帧率","Background FPS");
+  System.Windows.Automation.AutomationProperties.SetName(fpsSlider,fpsLabel);
+  var fpsText=MainWindow.Text(custom?initial.BackgroundFps+" FPS":"-",12,UiTheme.Muted);
+  fpsText.Width=50;fpsText.VerticalAlignment=VerticalAlignment.Center;
+  autoFps.Checked+=(s,e)=>{fpsSlider.IsEnabled=false;fpsText.Text="-";};
+  autoFps.Unchecked+=(s,e)=>{fpsSlider.IsEnabled=true;fpsText.Text=(int)fpsSlider.Value+" FPS";};
+  fpsSlider.ValueChanged+=(s,e)=>{if(fpsSlider.IsEnabled && autoFps.IsChecked!=true)fpsText.Text=(int)fpsSlider.Value+" FPS";};
+  dynamicRendering.Checked+=(s,e)=>fpsBox.IsEnabled=true;
+  dynamicRendering.Unchecked+=(s,e)=>fpsBox.IsEnabled=false;
+  fpsBox.Children.Add(autoFps);fpsBox.Children.Add(fpsSlider);fpsBox.Children.Add(fpsText);
+  dispCard.Children.Add(SettingRow(fpsLabel,T("关闭自动后可设置 10-60 FPS，切到后台时自动降帧。","Turn off Auto to set 10-60 FPS. Reduced in the background."),fpsBox,true));
   feedback=new CheckBox{Content="",IsChecked=initial.Feedback,VerticalAlignment=VerticalAlignment.Center};
   dispCard.Children.Add(SettingRow(Locale.Get("启用互动反馈"),T("开启界面过渡动画与悬停反馈","Enable transitions and hover feedback"),feedback,true));
   railAutoHide=new ComboBox{ItemsSource=new[]{T("从不","Never"),T("10 秒","10 seconds"),T("20 秒","20 seconds"),T("30 秒","30 seconds"),T("1 分钟","1 minute"),T("2 分钟","2 minutes"),T("5 分钟","5 minutes")},SelectedIndex=RailAutoHideIndex(initial.RailAutoHideSeconds),Padding=new Thickness(9,6,9,6),Width=168};
   dispCard.Children.Add(SettingRow(T("侧栏自动隐藏","Auto-hide sidebar"),T("闲置后自动收起，鼠标移至左缘唤出","Folds away when idle; move pointer to left edge"),railAutoHide,true));
   tagDrawerToggle=new CheckBox{Content="",IsChecked=initial.TagDrawerEnabled,VerticalAlignment=VerticalAlignment.Center};
   dispCard.Children.Add(SettingRow(T("启用标签抽屉","Enable tag drawer"),T("开启后可抽拉左侧标签栏；关闭时点击标签不自动弹出抽屉","Allow sliding tag drawer; when off, clicking Tags won't auto-open drawer"),tagDrawerToggle,true));
-  var levels=new[]{T("??","Auto"),T("??","Eco"),T("??","Balanced"),T("???","Ultra")};
-  performance=new ComboBox{ItemsSource=levels,Width=168,Padding=new Thickness(9,6,9,6),SelectedIndex=Array.IndexOf(GpuAdapter.Modes,GpuAdapter.Normalize(initial.PerformanceMode))};
-  var gpuInfo=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=UiTheme.Text,FontSize=12};
-  Action refreshGpu=delegate{
-   string choice=GpuAdapter.Modes[Math.Max(0,performance.SelectedIndex)];
-   gpuInfo.Text=GpuAdapter.Name+" ? "+T("???? ","Active ")+levels[Array.IndexOf(GpuAdapter.Modes,GpuAdapter.Resolve(initial.PerformanceMode))];
-   if(choice!=initial.PerformanceMode)gpuInfo.Text+=T(" ? ??? "," ? After saving ")+levels[Array.IndexOf(GpuAdapter.Modes,GpuAdapter.Resolve(choice))];
-  };
-  performance.SelectionChanged+=delegate{refreshGpu();};
-  refreshGpu();
-  dispCard.Children.Add(SettingRow(T("????","Performance mode"),gpuInfo,performance,true));
-  displayPage.Children.Add(WrapGroupedCard(dispCard,new Thickness(16,2,16,2)));
-
+  displayPage.Children.Add(WrapGroupedCard(dispCard,new Thickness(16,10,16,4)));
   var storagePage=Page(T("媒体库与启动","Library & startup"),T("本地存储位置与系统启动项","Local storage folder and Windows startup"));
   var storeCard=GroupedCard();
   var pathRow=new DockPanel{Margin=new Thickness(0,6,0,6)};
@@ -163,6 +168,8 @@ public partial class SettingsWindow:Window {
   apiCard.Children.Add(SettingRow(T("模型名称","Model name"),T("例如 gpt-4o-mini、deepseek-chat","e.g. gpt-4o-mini, deepseek-chat"),apiModel,true));
   var apiStatus=new TextBlock{Text="",FontSize=11,Foreground=UiTheme.Muted,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
   Button testApiBtn=null;
+  imageEditModel=new TextBox{Text=initial.ImageEditModel,Padding=new Thickness(9,6,9,6),Width=250};
+  apiCard.Children.Add(SettingRow(T("照片修复模型","Photo restoration model"),T("使用上方 API 地址与密钥，需要支持 /images/edits","Uses the API URL and key above. Requires /images/edits."),imageEditModel,true));
   testApiBtn=MainWindow.Button(T("测试连接","Test"),async()=>{testApiBtn.IsEnabled=false;apiStatus.Text=T("正在测试连接…","Testing…");apiStatus.Text=await AiService.TestConnectionAsync(apiBaseUrl.Text,apiKeyBox.Password,Locale.Language=="en-US");testApiBtn.IsEnabled=true;},false);
   testApiBtn.Tag=null;testApiBtn.Padding=new Thickness(12,6,12,6);testApiBtn.Margin=new Thickness(0);
   apiCard.Children.Add(SettingRow(T("连接状态","Connection"),apiStatus,testApiBtn,true));
@@ -174,8 +181,8 @@ public partial class SettingsWindow:Window {
   langCard.Children.Add(SettingRow(Locale.Get("语言"),T("保存后立即生效","Takes effect immediately after saving"),language,false));
   langPage.Children.Add(WrapGroupedCard(langCard,new Thickness(16,2,16,2)));
 
-  var pages=new[]{appearancePage,themePage,displayPage,storagePage,aiPage,langPage,AboutPage()};
-  var navTitles=new[]{T("外观","Appearance"),T("主题","Themes"),T("显示与互动","Display"),T("媒体库与启动","Storage"),T("AI 模型","AI Models"),T("语言","Language"),T("关于","About")};
+  var pages=new[]{appearancePage,themePage,displayPage,storagePage,aiPage,langPage,ShortcutPage(initial),AboutPage()};
+  var navTitles=new[]{T("外观","Appearance"),T("主题","Themes"),T("显示与互动","Display"),T("媒体库与启动","Storage"),T("AI 模型","AI Models"),T("语言","Language"),T("快捷键","Shortcuts"),T("关于","About")};
   var navButtons=new List<Button>();
   Action<int> selectPage=idx=>{
    for(int i=0;i<pages.Length;i++){
@@ -194,7 +201,7 @@ public partial class SettingsWindow:Window {
    navBtn.Tag=null;navBtn.HorizontalContentAlignment=HorizontalAlignment.Left;
    navBtn.Padding=new Thickness(10,0,12,0);navBtn.Height=39;navBtn.Margin=new Thickness(0,0,0,2);
    navBtn.BorderThickness=new Thickness(0);navBtn.FontSize=13;
-   DecorateSettingsTab(navBtn,i==6?6:i==1?5:i>1?i-1:0,navTitles[i]);navButtons.Add(navBtn);navList.Children.Add(navBtn);
+   DecorateSettingsTab(navBtn,i==7?6:i==6?7:i==1?5:i>1?i-1:0,navTitles[i]);navButtons.Add(navBtn);navList.Children.Add(navBtn);
   }
   showThemes=()=>selectPage(1);
   SelectStyle(styleIndex);
@@ -230,8 +237,8 @@ public partial class SettingsWindow:Window {
  static int RailAutoHideIndex(double seconds){double value=RailAutoHide.Seconds(seconds);var options=RailAutoHideOptions();for(int i=0;i<options.Length;i++)if(Math.Abs(options[i]-value)<.5)return i;return 0;}
  static double RailAutoHideSeconds(int index){var options=RailAutoHideOptions();return index>=0&&index<options.Length?options[index]:0;}
  static StackPanel Group(StackPanel parent,string title){var body=new StackPanel();var heading=MainWindow.Text(title,14,UiTheme.Text);heading.FontWeight=FontWeights.SemiBold;heading.Margin=new Thickness(0,0,0,12);body.Children.Add(heading);var section=UiTheme.Section(body,new Thickness(17));section.Margin=new Thickness(0,0,0,13);parent.Children.Add(section);return body;}
- internal void ResetControls(Preferences initial){performance.SelectedIndex=0;SelectVisualMode("dark");brightnessSlider.Value=100;dynamicRendering.IsChecked=true;feedback.IsChecked=true;startup.IsChecked=false;closeToTray.IsChecked=false;tagDrawerToggle.IsChecked=true;language.SelectedIndex=0;ApplyPair(palettes[0],0);styles=MaterialStyle.Copy(null);SelectStyle(0);selectedImage="";opacity.Value=.25;imageName.Text=Locale.Get("未选择背景图");railAutoHide.SelectedIndex=0;if(aiProviderChoice!=null)aiProviderChoice.SelectedIndex=0;if(localLlmEndpoint!=null)localLlmEndpoint.Text="http://localhost:11434/v1";if(localLlmModel!=null)localLlmModel.Text="qwen2.5:7b";if(apiBaseUrl!=null)apiBaseUrl.Text="https://api.openai.com/v1";if(apiKeyBox!=null)apiKeyBox.Password="";if(apiModel!=null)apiModel.Text="gpt-4o-mini";}
- internal Preferences ReadPreferences(){ValidateColor(dayInk.Text);ValidateColor(dayBase.Text);ValidateColor(accent.Text);ValidateColor(background.Text);return new Preferences{PerformanceMode=GpuAdapter.Modes[Math.Max(0,performance.SelectedIndex)],Themes=palettes.GetRange(6,palettes.Count-6).ToArray(),DayAccent=dayInk.Text.Trim().ToUpperInvariant(),DayBackground=dayBase.Text.Trim().ToUpperInvariant(),VisualMode=selectedVisualMode,Brightness=brightnessSlider.Value/100,DynamicRendering=dynamicRendering.IsChecked==true,Feedback=feedback.IsChecked==true,StartWithWindows=startup.IsChecked==true,CloseToTray=closeToTray.IsChecked==true,TagDrawerEnabled=tagDrawerToggle.IsChecked==true,LibraryPath=libraryPath.Text,Language=language.SelectedIndex==1?"en-US":"zh-CN",Accent=accent.Text.Trim().ToUpperInvariant(),Background=background.Text.Trim().ToUpperInvariant(),Image=selectedImage,ImageOpacity=opacity.Value,Interface=styles[styleIndex].Key,Materials=MaterialStyle.Copy(styles),RailDelayConfigured=true,RailAutoHideSeconds=RailAutoHideSeconds(railAutoHide.SelectedIndex),AiProvider=aiProviderChoice!=null&&aiProviderChoice.SelectedIndex==1?"api":"local",LocalLlmEndpoint=localLlmEndpoint!=null?localLlmEndpoint.Text.Trim():"http://localhost:11434/v1",LocalLlmModel=localLlmModel!=null?localLlmModel.Text.Trim():"qwen2.5:7b",ApiBaseUrl=apiBaseUrl!=null?apiBaseUrl.Text.Trim():"https://api.openai.com/v1",ApiKey=apiKeyBox!=null?apiKeyBox.Password.Trim():"",ApiModel=apiModel!=null?apiModel.Text.Trim():"gpt-4o-mini"};}
+ internal void ResetControls(Preferences initial){ResetKeys();SelectVisualMode("dark");brightnessSlider.Value=100;autoFps.IsChecked=true;fpsSlider.Value=30;dynamicRendering.IsChecked=true;feedback.IsChecked=true;startup.IsChecked=false;closeToTray.IsChecked=false;tagDrawerToggle.IsChecked=true;language.SelectedIndex=0;ApplyPair(palettes[0],0);styles=MaterialStyle.Copy(null);SelectStyle(0);selectedImage="";opacity.Value=.25;imageName.Text=Locale.Get("未选择背景图");railAutoHide.SelectedIndex=0;if(aiProviderChoice!=null)aiProviderChoice.SelectedIndex=0;if(localLlmEndpoint!=null)localLlmEndpoint.Text="http://localhost:11434/v1";if(localLlmModel!=null)localLlmModel.Text="qwen2.5:7b";if(apiBaseUrl!=null)apiBaseUrl.Text="https://api.openai.com/v1";if(apiKeyBox!=null)apiKeyBox.Password="";imageEditModel.Text="gpt-image-1";if(apiModel!=null)apiModel.Text="gpt-4o-mini";}
+ internal Preferences ReadPreferences(){ValidateColor(dayInk.Text);ValidateColor(dayBase.Text);ValidateColor(accent.Text);ValidateColor(background.Text);return new Preferences{Shortcuts=string.Join("|",bindings),Themes=palettes.GetRange(6,palettes.Count-6).ToArray(),DayAccent=dayInk.Text.Trim().ToUpperInvariant(),DayBackground=dayBase.Text.Trim().ToUpperInvariant(),VisualMode=selectedVisualMode,Brightness=brightnessSlider.Value/100,DynamicRendering=dynamicRendering.IsChecked==true,BackgroundFps=autoFps.IsChecked==true?0:(int)fpsSlider.Value,Feedback=feedback.IsChecked==true,StartWithWindows=startup.IsChecked==true,CloseToTray=closeToTray.IsChecked==true,TagDrawerEnabled=tagDrawerToggle.IsChecked==true,LibraryPath=libraryPath.Text,Language=language.SelectedIndex==1?"en-US":"zh-CN",Accent=accent.Text.Trim().ToUpperInvariant(),Background=background.Text.Trim().ToUpperInvariant(),Image=selectedImage,ImageOpacity=opacity.Value,Interface=styles[styleIndex].Key,Materials=MaterialStyle.Copy(styles),RailDelayConfigured=true,RailAutoHideSeconds=RailAutoHideSeconds(railAutoHide.SelectedIndex),AiProvider=aiProviderChoice!=null&&aiProviderChoice.SelectedIndex==1?"api":"local",LocalLlmEndpoint=localLlmEndpoint!=null?localLlmEndpoint.Text.Trim():"http://localhost:11434/v1",LocalLlmModel=localLlmModel!=null?localLlmModel.Text.Trim():"qwen2.5:7b",ApiBaseUrl=apiBaseUrl!=null?apiBaseUrl.Text.Trim():"https://api.openai.com/v1",ApiKey=apiKeyBox!=null?apiKeyBox.Password.Trim():"",ImageEditModel=imageEditModel.Text.Trim(),ApiModel=apiModel!=null?apiModel.Text.Trim():"gpt-4o-mini"};}
  static TextBox ColorRow(StackPanel panel,string name,string value){panel.Children.Add(MainWindow.Text(name,12,UiTheme.Text));var row=new DockPanel();var swatch=new Border{Width=34,Height=34,CornerRadius=new CornerRadius(8),Margin=new Thickness(0,3,9,3),Background=MainWindow.B(value),BorderBrush=UiTheme.Hairline,BorderThickness=new Thickness(1)};DockPanel.SetDock(swatch,Dock.Left);row.Children.Add(swatch);var box=new TextBox{Text=value,Padding=new Thickness(8,5,8,5),VerticalContentAlignment=VerticalAlignment.Center};box.TextChanged+=(s,e)=>{try{swatch.Background=new SolidColorBrush(ValidateColor(box.Text));}catch{}};var pick=MainWindow.Button("选择颜色",()=>{using(var dialog=new System.Windows.Forms.ColorDialog()){try{var c=ValidateColor(box.Text);dialog.Color=System.Drawing.Color.FromArgb(c.R,c.G,c.B);}catch{}dialog.FullOpen=true;if(dialog.ShowDialog()==System.Windows.Forms.DialogResult.OK)box.Text=String.Format("#{0:X2}{1:X2}{2:X2}",dialog.Color.R,dialog.Color.G,dialog.Color.B);}},false);DockPanel.SetDock(pick,Dock.Right);row.Children.Add(pick);row.Children.Add(box);panel.Children.Add(row);return box;}
  public static Color ValidateColor(string s){s=s.Trim();if(s.Length!=7||s[0]!='#')throw new FormatException();return (Color)ColorConverter.ConvertFromString(s);}
  public static BitmapImage LoadImage(string path){var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.DecodePixelWidth=2400;image.UriSource=new Uri(path);image.EndInit();image.Freeze();return image;}

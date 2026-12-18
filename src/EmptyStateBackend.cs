@@ -31,8 +31,8 @@ namespace Moment {
     spec = EmptySpec(RailAction.Favorites, "#FF3B30", CategoryText("还没有收藏的内容", "No favorites yet"),
      CategoryText("点击卡片星标或右键收藏，把最珍贵的瞬间留在这里。", "Click the star or right-click a card to save your favorite moments here."));
    else if (recentOnly)
-    spec = EmptySpec(RailAction.Recent, "#FF9500", CategoryText("最近 30 天暂无新内容", "Nothing new in the last 30 days"),
-     CategoryText("最近一个月内导入的照片、视频或文档会优先展示在这里。", "Photos, videos and documents imported in the last 30 days appear here."));
+    spec = EmptySpec(RailAction.Recent, "#FF9500", CategoryText("所选日期内没有导入记录", "No imports in this period"),
+     CategoryText("请切换日期范围或选择全部时间。", "Change the date range or select all dates."));
    else if (filter == "文档") spec = DocumentEmptySpec();
    else if (filter == "视频")
     spec = EmptySpec(RailAction.Videos, "#FF2D55", CategoryText("视频库还是空的", "No videos yet"),

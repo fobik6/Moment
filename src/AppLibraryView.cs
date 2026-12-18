@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -15,10 +15,6 @@ public partial class MainWindow {
  // true = 分组资源库（默认）；false = 经典照片流
  bool libraryView=false;
  Button libraryToggle;
- Border librarySearchBar;
- TextBox librarySearchBox;
- TextBlock librarySearchHint;
- DispatcherTimer librarySearchTimer;
  string libraryQuery="";
 
  sealed class LibrarySection {public string Id;public string Name;public List<Memory> Items;}
@@ -48,35 +44,6 @@ public partial class MainWindow {
   if(on&&Interaction.Enabled)card.Effect=CardShadow();else card.Effect=null;
  }
 
- UIElement BuildLibrarySearchBar(){
-  librarySearchHint=new TextBlock{Text=CategoryText("搜索名称与标签","Search names and tags"),FontSize=12,Foreground=UiTheme.Muted,IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,0,0)};
-  librarySearchBox=new TextBox{Background=Brushes.Transparent,BorderThickness=new Thickness(0),Foreground=UiTheme.Text,CaretBrush=UiTheme.Text,FontSize=12,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(0),Margin=new Thickness(0)};
-  AutomationProperties.SetName(librarySearchBox,CategoryText("搜索名称与标签","Search names and tags"));
-  // 180 ms debounce: rebuilding every card on each keystroke is expensive.
-  librarySearchTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};
-  librarySearchTimer.Tick+=(s,e)=>{librarySearchTimer.Stop();Refresh();};
-  var clearSearch=Button("×",()=>{librarySearchBox.Clear();librarySearchBox.Focus();},false);clearSearch.Tag=null;clearSearch.Width=22;clearSearch.Height=22;clearSearch.Padding=new Thickness(0);clearSearch.Margin=new Thickness(0);clearSearch.Template=CircleButtonTemplate(11);clearSearch.Background=Brushes.Transparent;clearSearch.BorderBrush=Brushes.Transparent;clearSearch.BorderThickness=new Thickness(0);clearSearch.Foreground=UiTheme.Muted;clearSearch.FontSize=13;clearSearch.ToolTip=CategoryText("清除搜索","Clear search");clearSearch.Visibility=Visibility.Collapsed;AutomationProperties.SetName(clearSearch,clearSearch.ToolTip as string);
-  librarySearchBox.TextChanged+=(s,e)=>{
-   libraryQuery=librarySearchBox.Text??"";
-   librarySearchHint.Visibility=string.IsNullOrEmpty(libraryQuery)?Visibility.Visible:Visibility.Collapsed;
-   clearSearch.Visibility=string.IsNullOrEmpty(libraryQuery)?Visibility.Collapsed:Visibility.Visible;
-   librarySearchTimer.Stop();
-   librarySearchTimer.Start();
-  };
-  var input=new Grid();input.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(26)});input.ColumnDefinitions.Add(new ColumnDefinition());input.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(26)});
-  var glass=new System.Windows.Shapes.Path{Data=Geometry.Parse("M 10,10 m -6,0 a 6,6 0 1,0 12,0 a 6,6 0 1,0 -12,0 M 14.5,14.5 L 19,19"),Stroke=UiTheme.Muted,StrokeThickness=1.6,Width=18,Height=18,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-  Grid.SetColumn(glass,0);input.Children.Add(glass);
-  var cell=new Grid();cell.Children.Add(librarySearchHint);cell.Children.Add(librarySearchBox);Grid.SetColumn(cell,1);input.Children.Add(cell);
-  Grid.SetColumn(clearSearch,2);input.Children.Add(clearSearch);
-  var shell=new Border{Child=input,CornerRadius=new CornerRadius(19),Background=UiTheme.Raised,BorderBrush=UiTheme.Hairline,BorderThickness=new Thickness(1),Padding=new Thickness(12,0,4,0),Height=38};
-  // Crisp accent ring while focused — matches the TextBox focus style.
-  librarySearchBox.GotKeyboardFocus+=(s,e)=>shell.BorderBrush=LabelAccent;
-  librarySearchBox.LostKeyboardFocus+=(s,e)=>shell.BorderBrush=UiTheme.Hairline;
-  var bar=new Grid{HorizontalAlignment=HorizontalAlignment.Center,Width=560,Margin=new Thickness(0,0,0,14)};bar.ColumnDefinitions.Add(new ColumnDefinition());bar.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(440)});bar.ColumnDefinitions.Add(new ColumnDefinition());Grid.SetColumn(shell,1);bar.Children.Add(shell);
-  librarySearchBar=new Border{Child=bar,BorderThickness=new Thickness(0),Background=Brushes.Transparent};
-  return librarySearchBar;
- }
-
  List<LibrarySection> LibrarySections(){
   var result=new List<LibrarySection>();
   IEnumerable<Memory> pool=CategoryScope();
@@ -93,7 +60,6 @@ public partial class MainWindow {
  void AddSection(List<LibrarySection> list,string id,string name,List<Memory> items){list.Add(new LibrarySection{Id=id,Name=name,Items=items});}
 
  void RefreshLibrary(){
-  if(librarySearchBar==null)return;
   if(lib.Items.Count==0){cards.Children.Add(EmptyState());return;}
   var sections=LibrarySections();
   if(visibleCount!=null)visibleCount.Text=sections.Count+CategoryText(" 个分组 · 点击卡片查看"," groups · Click a card to open");
@@ -104,7 +70,7 @@ public partial class MainWindow {
  UIElement PlaceholderGlyph(){return new RailGlyph{Kind=RailAction.Folders,Ink=new SolidColorBrush(Color.FromArgb(120,255,255,255)),Width=22,Height=22,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};}
  static UIElement VideoBadge(){return new System.Windows.Shapes.Path{Data=Geometry.Parse("M 0,0 L 0,18 L 14,9 Z"),Fill=UiTheme.OverlayText,Width=14,Height=18,Stretch=Stretch.Fill,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Opacity=.85};}
 
- Border BuildLibraryCard(LibrarySection section,int index){
+ Border BuildLibraryCard(LibrarySection section,int index,bool tagCard=false){
   var card=new Border{Tag="librarycard",Width=176,Height=158,Margin=new Thickness(0,0,12,12),CornerRadius=new CornerRadius(20),Padding=new Thickness(10,10,10,9),Background=TintBrush(index),BorderBrush=new SolidColorBrush(Color.FromArgb(60,255,255,255)),BorderThickness=new Thickness(1),Cursor=Cursors.Hand};
   card.SizeChanged+=(s,e)=>card.Clip=new RectangleGeometry(new Rect(0,0,card.ActualWidth,card.ActualHeight),20,20);
   card.ToolTip=section.Name+" · "+section.Items.Count+CategoryText(" 个回忆（点击进入）"," memories (click to open)");
@@ -141,7 +107,7 @@ public partial class MainWindow {
   labelRow.Children.Add(label);
   body.Children.Add(labelRow);card.Child=body;
   AutomationProperties.SetName(card,section.Name+CategoryText(" 分组"," group"));
-  card.MouseLeftButtonUp+=(s,e)=>{OpenLibrarySection(section);e.Handled=true;};
+  card.MouseLeftButtonUp+=(s,e)=>{if(tagCard)SelectFolder(section.Id);else OpenLibrarySection(section);e.Handled=true;};
   card.MouseEnter+=(s,e)=>{card.BorderBrush=new SolidColorBrush(Color.FromArgb(235,255,255,255));AnimateLift(card,true);};
   card.MouseLeave+=(s,e)=>{card.BorderBrush=new SolidColorBrush(Color.FromArgb(60,255,255,255));AnimateLift(card,false);};
   return card;

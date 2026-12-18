@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -129,6 +129,7 @@ namespace Moment {
    string[] hints=Locale.Language=="en-US"?new[]{"Clear panels with subtle reflections","Softened backdrop and milky panels","Flat surfaces without wallpaper","Curved highlights with a moving glow","Soft pools of light over a blurred backdrop","Light panels lifted by soft shadows","Slow violet and turquoise gradients","Satin surfaces with gently shaded edges"}:new[]{"轻透面板，保留背景细节","柔化背景，增强面板遮盖力","平整色块，默认隐藏壁纸与季节背景","弧形高光，光影随指针移动","柔和光晕与弥散背景","轻盈面板与悬浮投影","紫色与青绿交融的流动渐变","细腻哑光与柔和明暗过渡"};
    styleHint.Text=hints[styleIndex];
    Background=m.Backdrop(UiTheme.Brush(UiTheme.DefaultBackground).Color,dynamicRendering.IsChecked==true);
+   System.Windows.Shell.WindowChrome.GetWindowChrome(this).CornerRadius=new CornerRadius(m.Radius);
    foreach(var p in materialPanels){
     m.Apply(p,true);
     p.BorderThickness=new Thickness(1);

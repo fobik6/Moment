@@ -33,7 +33,27 @@ public partial class MainWindow {
  CancellationTokenSource thumbnailRound;
  CancellationToken thumbnailToken=CancellationToken.None;
  static BitmapSource TryGetThumbnail(string key){lock(thumbLock){BitmapSource bmp;return thumbCache.TryGetValue(key,out bmp)?bmp:null;}}
- static void PutThumbnail(string key,BitmapSource bmp){lock(thumbLock){if(thumbCache.ContainsKey(key))return;if(thumbOrder.Count>=MaxThumbCache){string oldest=thumbOrder.Dequeue();thumbCache.Remove(oldest);}thumbCache[key]=bmp;thumbOrder.Enqueue(key);}}
+ static long thumbBytes;
+ static long ImageBytes(BitmapSource bmp){
+  return (long)bmp.PixelWidth*bmp.PixelHeight*Math.Max(4,(bmp.Format.BitsPerPixel+7)/8);
+ }
+ static void TrimThumbnails(long incoming){
+  lock(thumbLock){
+   while(thumbOrder.Count>0 && (thumbOrder.Count>=MaxThumbCache || thumbBytes+incoming>GpuAdapter.CacheBudget)){
+    string oldest=thumbOrder.Dequeue();
+    thumbBytes-=ImageBytes(thumbCache[oldest]);
+    thumbCache.Remove(oldest);
+   }
+  }
+ }
+ static void PutThumbnail(string key,BitmapSource bmp){
+  lock(thumbLock){
+   long bytes=ImageBytes(bmp);
+   if(thumbCache.ContainsKey(key)||bytes>GpuAdapter.CacheBudget)return;
+   TrimThumbnails(bytes);
+   thumbCache[key]=bmp;thumbOrder.Enqueue(key);thumbBytes+=bytes;
+  }
+ }
  static BitmapSource DecodeThumbnail(string path,int width){var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;if(width>0)image.DecodePixelWidth=width;image.UriSource=new Uri(path);image.EndInit();image.Freeze();return image;}
  static string ThumbKey(string path){try{return path+"|"+File.GetLastWriteTimeUtc(path).Ticks;}catch{return path;}}
  // Cancels the previous round of thumbnail decodes on every Refresh so switching
@@ -102,16 +122,17 @@ public partial class MainWindow {
   var preview=new Grid{Height=176,Background=UiTheme.Sunken};
   string path=lib.PathOf(memory);
   var img=new Image{Stretch=Stretch.UniformToFill};RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);preview.Children.Add(img);
-  string key=ThumbKey(path);
+  int pixels=GpuAdapter.ThumbnailWidth;
+  string key=ThumbKey(path)+"|"+pixels;
   var cached=TryGetThumbnail(key);
   if(memory.External)preview.Children.Add(FileCover(memory,documentThemeUpdates));else if(cached!=null){img.Source=cached;}
   else if(!memory.Video){
-   LoadThumbnailAsync(path,key,false,480,0,source=>{
+   LoadThumbnailAsync(path,key,false,pixels,0,source=>{
     if(source!=null){img.Source=source;return;}
     var missing=Text("预览不可用",11,Muted);missing.HorizontalAlignment=HorizontalAlignment.Center;missing.VerticalAlignment=VerticalAlignment.Center;preview.Children.Add(missing);
    });
   }else{
-   LoadThumbnailAsync(path,key,true,480,340,source=>{if(source!=null)img.Source=source;});
+   LoadThumbnailAsync(path,key,true,pixels,pixels*17/24,source=>{if(source!=null)img.Source=source;});
   }
   if(memory.Video){preview.Children.Add(new Border{Width=44,Height=44,CornerRadius=new CornerRadius(22),Background=new SolidColorBrush(Color.FromArgb(150,8,10,14)),BorderBrush=new SolidColorBrush(Color.FromArgb(60,255,255,255)),BorderThickness=new Thickness(1),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false,Child=new System.Windows.Shapes.Path{Data=Geometry.Parse("M 0,0 L 0,16 L 13,8 Z"),Fill=UiTheme.OverlayText,Width=13,Height=16,Stretch=Stretch.Fill,Margin=new Thickness(3,0,0,0),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}});}
   var open=Button("",()=>{if(TryHandleCardSelection(memory,card))return;if(!memory.Video&&filter=="照片")SelectInspectorPhoto(memory);else Open(memory,false);},false);open.MouseDoubleClick+=(s,e)=>{if(!memory.Video&&filter=="照片"){Open(memory,false);e.Handled=true;}};open.Tag=null;open.ToolTip=!memory.Video&&filter=="照片"?CategoryText("选择照片 · 双击查看大图 · Ctrl点击多选：","Select photo · Double-click to open · Ctrl+Click multi-select: ")+memory.Name:CategoryText("打开 · Ctrl点击多选：","Open · Ctrl+Click multi-select: ")+memory.Name;open.Background=Brushes.Transparent;open.BorderBrush=Brushes.Transparent;open.Padding=new Thickness(0);open.Margin=new Thickness(0);preview.Children.Add(open);
@@ -135,6 +156,13 @@ public partial class MainWindow {
   DockPanel.SetDock(edit,Dock.Right);titleRow.Children.Add(edit);titleRow.Children.Add(name);body.Children.Add(titleRow);
   var meta=new DockPanel{Margin=new Thickness(12,0,10,4)};
   var remove=Button("移除",()=>Remove(memory),false);remove.Tag=null;remove.FontSize=10.5;remove.Padding=new Thickness(5,2,5,2);remove.Margin=new Thickness(8,0,0,0);remove.Background=Brushes.Transparent;remove.BorderBrush=Brushes.Transparent;remove.Foreground=Muted;DockPanel.SetDock(remove,Dock.Right);meta.Children.Add(remove);
+  if(memory.IsPhoto){
+   var retouch=Button(CategoryText("修图","Edit"),()=>EditPhoto(memory),false);
+   retouch.Tag=null;retouch.ToolTip=CategoryText("修图与 AI 照片修复","Edit and restore photo");
+   retouch.FontSize=12;retouch.Padding=new Thickness(7,2,7,2);retouch.Margin=new Thickness(0);
+   retouch.Foreground=LabelAccent;retouch.Background=AccentTint(24);retouch.BorderThickness=new Thickness(0);
+   DockPanel.SetDock(retouch,Dock.Right);meta.Children.Add(retouch);
+  }
   var metaLeft=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
   metaLeft.Children.Add(new TextBlock{Text=memory.Added.ToString("yyyy.MM.dd"),FontSize=11,Foreground=Muted,VerticalAlignment=VerticalAlignment.Center});
   meta.Children.Add(metaLeft);

@@ -74,7 +74,7 @@ public partial class MainWindow {
   headerRow.Children.Add(titleGroup);
   headerRow.SizeChanged+=(s,e)=>FitHeader(headerRow,headerActions);
 
-  topBar=new Border{Height=58,Margin=new Thickness(0),Padding=new Thickness(24,0,24,0),Child=headerRow};LiquidGlass.ApplyChrome(topBar,20,UiTheme.IsLight,true);
+  topBar=new Border{Height=58,Margin=new Thickness(0),Padding=new Thickness((RailWidth-BrandSize)/2,0,24,0),Child=headerRow};LiquidGlass.ApplyChrome(topBar,20,UiTheme.IsLight,true);
   DockPanel.SetDock(topBar,Dock.Top);frame.Children.Add(topBar);frame.Children.Add(root);
 
   // Commercial 30px bottom status bar
@@ -87,7 +87,27 @@ public partial class MainWindow {
 
   // Full-bleed gallery workspace
   var gallery=new DockPanel();
-  var searchBar=BuildLibrarySearchBar() as FrameworkElement;if(searchBar!=null){searchBar.Margin=new Thickness(24,14,24,0);var tools=new DockPanel();DockPanel.SetDock(tools,Dock.Top);DockPanel.SetDock(sortButton,Dock.Right);sortButton.Margin=new Thickness(0,14,24,0);tools.Children.Add(sortButton);tools.Children.Add(searchBar);gallery.Children.Add(tools);}
+  var tools=new DockPanel{LastChildFill=false,Margin=new Thickness(0,0,0,12)};DockPanel.SetDock(tools,Dock.Top);DockPanel.SetDock(sortButton,Dock.Right);sortButton.Margin=new Thickness(0,14,24,0);tools.Children.Add(sortButton);BuildBrowseTools(tools);
+  var analyze=Button("",MediaAnalysis,false);
+  analyze.Tag=null;
+  analyze.Width=34;analyze.Height=30;analyze.Padding=new Thickness(0);
+  analyze.Margin=new Thickness(0,14,8,0);
+  analyze.VerticalAlignment=sortButton.VerticalAlignment;
+  var chart=new System.Windows.Shapes.Path{
+   Data=Geometry.Parse("M 18,10 A 8,8 0 1 1 2,10 A 8,8 0 1 1 18,10 M 16,16 L 22,22 M 6.5,12.5 V 10 M 10,12.5 V 6 M 13.5,12.5 V 8"),
+   StrokeThickness=1.8,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,
+   Width=24,Height=24
+  };
+  chart.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){Source=analyze});
+  analyze.Content=new Viewbox{Width=18,Height=18,Child=chart};
+  analyze.ToolTip=CategoryText("\u641c\u7d22\u4e0e\u5a92\u4f53\u5206\u6790","Search and media analysis");
+  System.Windows.Automation.AutomationProperties.SetName(analyze,(string)analyze.ToolTip);
+  DockPanel.SetDock(analyze,Dock.Right);tools.Children.Add(analyze);
+  var recent=TrashShortcut();
+  recent.Height=analyze.Height;recent.Margin=analyze.Margin;recent.VerticalAlignment=analyze.VerticalAlignment;
+  recent.BorderThickness=analyze.BorderThickness;recent.BorderBrush=analyze.BorderBrush;
+  DockPanel.SetDock(recent,Dock.Right);tools.Children.Add(recent);
+  gallery.Children.Add(tools);
   var pullHandle=BuildDrawerPullHandle();
   pullHandle.Margin=new Thickness(0,0,4,0);
   DockPanel.SetDock(pullHandle,Dock.Left);
@@ -119,7 +139,7 @@ public partial class MainWindow {
   foreach(Button tab in filters.Values)tab.Padding=new Thickness(narrow?6:15,0,narrow?6:15,0);
   actions.Margin=new Thickness(narrow?6:24,0,0,0);
  }
- void ResizeCards(){if(libraryView){ResizeLibraryCards();if(librarySearchBar!=null)librarySearchBar.Visibility=Visibility.Visible;return;}if(librarySearchBar!=null)librarySearchBar.Visibility=Visibility.Visible;var scroll=libraryPanel==null?null:libraryPanel.Child as ScrollViewer;double available=scroll!=null&&scroll.ViewportWidth>0?scroll.ViewportWidth:Math.Max(440,(root.ActualWidth>0?root.ActualWidth:Width)-root.ColumnDefinitions[0].Width.Value-48);int columns=Math.Max(1,(int)(available/234));foreach(FrameworkElement c in cards.Children)if(c is StackPanel)c.Width=Math.Max(1,available-2);else if(c is Border){if(((Border)c).Tag as string=="empty"){c.Width=Math.Max(250,available-2);((Border)c).MinHeight=Math.Max(320,scroll!=null&&scroll.ViewportHeight>0?scroll.ViewportHeight-2:400);}else c.Width=Math.Max(160,available/columns-16);}}
+ void ResizeCards(){if(libraryView||TagOverview){ResizeLibraryCards();return;}var scroll=libraryPanel==null?null:libraryPanel.Child as ScrollViewer;double available=scroll!=null&&scroll.ViewportWidth>0?scroll.ViewportWidth:Math.Max(440,(root.ActualWidth>0?root.ActualWidth:Width)-root.ColumnDefinitions[0].Width.Value-48);int columns=Math.Max(1,(int)(available/234));foreach(FrameworkElement c in cards.Children)if(c is StackPanel)c.Width=Math.Max(1,available-2);else if(c is Border){if(((Border)c).Tag as string=="empty"){c.Width=Math.Max(250,available-2);((Border)c).MinHeight=Math.Max(320,scroll!=null&&scroll.ViewportHeight>0?scroll.ViewportHeight-2:400);}else c.Width=Math.Max(160,available/columns-16);}}
  void UpdateSelection(){if(allNav==null)return;UpdateRailSelection();UpdateMediaFilters();ResizeCards();}
  // Segmented control state: floating pill on the sunken track (macOS style).
  void Select(Button button,bool active){SelectGlassSegment(button,active);}

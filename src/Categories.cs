@@ -7,7 +7,7 @@ namespace Moment {
 public class MemoryCategory {public string Id {get;set;} public string Color; public string Name {get;set;} public override string ToString(){return Name??"";}}
 public partial class Library {
  public List<MemoryCategory> Categories=new List<MemoryCategory>();
- void LoadCategories(){string path=Path.Combine(Root,"categories.xml");if(File.Exists(path)){try{using(var stream=File.OpenRead(path))Categories=(List<MemoryCategory>)new XmlSerializer(typeof(List<MemoryCategory>)).Deserialize(stream);if(Categories==null||Categories.Any(c=>c==null||string.IsNullOrEmpty(c.Id)||string.IsNullOrWhiteSpace(c.Name))||Categories.Select(c=>c.Id).Distinct().Count()!=Categories.Count)throw new InvalidDataException();}catch(Exception ex){AppLog.Write("categories-load",ex);throw new IOException(Locale.Language=="en-US"?"Cannot read folders. Keep the library and restore categories.xml.bak.":"标签记录无法读取。请保留媒体库并恢复 categories.xml.bak 备份。");}}for(int i=0;i<Categories.Count;i++)if(!ValidColor(Categories[i].Color))Categories[i].Color=Palette[i%Palette.Length];
+ void LoadCategories(){string path=Path.Combine(Root,"categories.xml");using(var stream=Catalog.Open(path,"category"))if(stream!=null){try{Categories=(List<MemoryCategory>)new XmlSerializer(typeof(List<MemoryCategory>)).Deserialize(stream);if(Categories==null||Categories.Any(c=>c==null||string.IsNullOrEmpty(c.Id)||string.IsNullOrWhiteSpace(c.Name))||Categories.Select(c=>c.Id).Distinct().Count()!=Categories.Count)throw new InvalidDataException();}catch(Exception ex){AppLog.Write("categories-load",ex);throw new IOException(Locale.Language=="en-US"?"Cannot read folders. Keep the library and restore categories.xml.bak.":"标签记录无法读取。请保留媒体库并恢复 categories.xml.bak 备份。");}}for(int i=0;i<Categories.Count;i++)if(!ValidColor(Categories[i].Color))Categories[i].Color=Palette[i%Palette.Length];
   var valid=new HashSet<string>(Categories.Select(c=>c.Id));
   foreach(var m in Items){
    if(!string.IsNullOrEmpty(m.CategoryId)&&!m.TagIds.Contains(m.CategoryId))m.TagIds.Insert(0,m.CategoryId);
@@ -25,7 +25,7 @@ public partial class Library {
    }
   }
  }
- void SaveCategories(){try{string path=Path.Combine(Root,"categories.xml"),temp=path+".tmp";using(var stream=File.Create(temp))new XmlSerializer(typeof(List<MemoryCategory>)).Serialize(stream,Categories);if(File.Exists(path))ReplaceMetadata(temp,path);else File.Move(temp,path);}catch(Exception ex){AppLog.Write("categories-save",ex);throw;}}
+ void SaveCategories(){try{Catalog.Save(Path.Combine(Root,"categories.xml"),"category",Categories);}catch(Exception ex){AppLog.Write("categories-save",ex);throw;}}
  public string ValidateCategoryName(string name,string exceptId){name=(name??"").Trim();if(name.Length==0||name.Length>32)throw new ArgumentException(Locale.Language=="en-US"?"Enter a folder name of 1–32 characters.":"请输入 1–32 个字符的标签名称。");if(name.Any(char.IsControl))throw new ArgumentException(Locale.Language=="en-US"?"The name cannot contain line breaks or control characters.":"标签名称不能包含换行或控制字符。");if(Categories.Any(c=>c.Id!=exceptId&&string.Equals(c.Name,name,StringComparison.OrdinalIgnoreCase)))throw new ArgumentException(Locale.Language=="en-US"?"This folder name already exists.":"这个标签名称已经存在。");return name;}
  internal static readonly string[] Palette={"#3B82F6","#10B981","#F59E0B","#EF4444","#8B5CF6","#EC4899","#06B6D4","#F97316"};
  static bool ValidColor(string value){return value!=null&&value.Length==7&&value[0]=='#'&&value.Skip(1).All(Uri.IsHexDigit);}

@@ -8,7 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Forms=System.Windows.Forms;
-[assembly:System.Reflection.AssemblyVersion("1.0.0.1")]
+[assembly:System.Reflection.AssemblyVersion("1.0.1.0")]
 namespace Moment {
  internal sealed partial class MusicChannel {
   internal bool TrayReady {get{return !disposed&&!importing&&library.Items.Count>0;}}

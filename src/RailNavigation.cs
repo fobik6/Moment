@@ -16,7 +16,7 @@ public partial class MainWindow {
  const double RailWidth = 68, DrawerWidth = 214;
  Grid railHost;
  Border folderDrawer;
- Button folderHomeButton, folderRail, photoRail, videoRail, documentRail, recentRail, settingsRail;
+ Button folderHomeButton, folderRail, photoRail, videoRail, documentRail, settingsRail;
  bool folderDrawerOpen, recentOnly;
  readonly Dictionary<RailAction, Button> railButtons = new Dictionary<RailAction, Button>();
 
@@ -44,7 +44,7 @@ public partial class MainWindow {
   Button button = null;
   button = ModernButton("", () => { action(); if (kind != RailAction.Settings) AnimateRailNavigation(button); }, false);
   button.Tag = kind;
-  button.Height = 42;
+  button.Height = 44;
   button.Background = Brushes.Transparent;
   button.BorderBrush = Brushes.Transparent;
   button.Padding = new Thickness(0);
@@ -54,7 +54,7 @@ public partial class MainWindow {
   button.FocusVisualStyle = null;
   button.Template = RailButtonTemplate();
 
-  var glyph = new RailGlyph { Kind = kind, Width = 22, Height = 22, Margin = new Thickness(0) };
+  var glyph = new RailGlyph { Kind = kind, Width = 24, Height = 24, Margin = new Thickness(0) };
   glyph.SetBinding(RailGlyph.InkProperty, new Binding("Foreground") { Source = button });
   button.Content = glyph;
   railButtons[kind] = button;
@@ -80,21 +80,14 @@ public partial class MainWindow {
   folderRailSelected = true;
   selectedCategoryId = null;
   filter = "全部";
-  if (preferences.TagDrawerEnabled) {
-   Refresh();
-   return;
-  }
-  sortOrder = 2;
-  sortButton.Content = SortOrderLabel();
   Refresh();
-  status.Text = CategoryText("已按标签分组，可在设置中启用标签抽屉。", "Grouped by tag. Enable the tag drawer in Settings.");
  }
 
  void ShowRailHome() { LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = false; recentOnly = false; selectedCategoryId = null; filter = "全部"; Refresh(); }
  void ShowRailVideos() { LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = false; recentOnly = false; selectedCategoryId = null; filter = "视频"; Refresh(); }
  void ShowRailPhotos() { LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = false; recentOnly = false; selectedCategoryId = null; filter = "照片"; Refresh(); }
  void ShowRailDocuments() { ResetBox(); LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = false; recentOnly = false; selectedCategoryId = null; filter = "文档"; Refresh(); }
- void ShowRailRecent() { LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = false; recentOnly = true; selectedCategoryId = null; filter = "全部"; Refresh(); }
+ void ShowRailRecent() { LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = false; recentOnly = true; dateDays=30; selectedCategoryId = null; filter = "全部"; Refresh(); }
  void ShowRailFavorites() { LeaveTagPage(); HideMusicChannel(); libraryView = false; favorites = true; recentOnly = false; selectedCategoryId = null; filter = "全部"; Refresh(); }
 
  void BuildRailNavigation() {
@@ -106,9 +99,8 @@ public partial class MainWindow {
 
   var railDock = new DockPanel();
 
-  // Settings pinned to bottom with subtle separator
+  // Settings pinned to bottom
   var bottomBox = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-  bottomBox.Children.Add(new Border { Height = 1, Background = UiTheme.Hairline, Margin = new Thickness(4, 0, 4, 10) });
   settingsRail = RailButton(RailAction.Settings, ShowSettings);
   settingsRail.Margin = new Thickness(0);
   railSelectionStates[settingsRail] = false;
@@ -126,11 +118,11 @@ public partial class MainWindow {
   photoRail = RailButton(RailAction.Photos, ShowRailPhotos);
   videoRail = RailButton(RailAction.Videos, ShowRailVideos);
   documentRail = RailButton(RailAction.Documents, ShowRailDocuments);
-  recentRail = RailButton(RailAction.Recent, ShowRailRecent);
+
   folderRail = RailButton(RailAction.Folders, ShowRailTags);
   musicRail = RailButton(RailAction.Music, ShowMusicChannel);
   favoriteNav = RailButton(RailAction.Favorites, ShowRailFavorites);
-  foreach (var button in new[] { allNav, photoRail, videoRail, documentRail, recentRail, folderRail, favoriteNav, musicRail })
+  foreach (var button in new[] { allNav, photoRail, videoRail, documentRail, folderRail, favoriteNav, musicRail })
    icons.Children.Add(button);
 
   railDock.Children.Add(new ScrollViewer { Content = icons, Focusable = false, FocusVisualStyle = null, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -202,11 +194,10 @@ public partial class MainWindow {
  void UpdateRailSelection() {
   if (folderRail == null) return;
   bool foldersActive = !musicVisible && IsTagPageActive();
-  SelectRail(allNav, !foldersActive && !musicVisible && !favorites && !recentOnly && selectedCategoryId == null && filter != "照片" && filter != "视频" && filter != "文档");
+  SelectRail(allNav, !foldersActive && !musicVisible && !favorites && selectedCategoryId == null && filter != "照片" && filter != "视频" && filter != "文档");
   SelectRail(photoRail, !foldersActive && !musicVisible && !favorites && !recentOnly && selectedCategoryId == null && filter == "照片");
   SelectRail(videoRail, !foldersActive && !musicVisible && !favorites && !recentOnly && selectedCategoryId == null && filter == "视频");
   SelectRail(documentRail, !foldersActive && !musicVisible && !favorites && !recentOnly && selectedCategoryId == null && filter == "文档");
-  SelectRail(recentRail, !foldersActive && !musicVisible && !favorites && recentOnly);
   SelectRail(folderRail, foldersActive);
   SelectRail(favoriteNav, !foldersActive && !musicVisible && favorites);
   SelectRail(musicRail, musicVisible);

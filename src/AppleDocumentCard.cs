@@ -148,7 +148,7 @@ namespace Moment {
    Width = 760;
    Height = 560;
    MinWidth = 540;
-   MinHeight = 400;
+   MinHeight = 400;DesktopChrome.FitWorkArea(this);
    WindowStartupLocation = WindowStartupLocation.CenterOwner;
    Background = UiTheme.IsLight ? UiTheme.Brush("#F5F5F7") : UiTheme.Brush("#141518");
    Foreground = UiTheme.Text;

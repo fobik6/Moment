@@ -60,7 +60,7 @@ namespace Moment {
   }
   internal void Apply(Border panel,bool shadow){
    panel.Background=Panel();panel.CornerRadius=new CornerRadius(Radius);
-   if(shadow)panel.Effect=Shadow==0?null:new DropShadowEffect{BlurRadius=GpuAdapter.Limit(8+Shadow*.22),ShadowDepth=Shadow*.105,Opacity=Shadow*.004,Color=UiTheme.IsLight?Color.FromRgb(40,57,86):Colors.Black};
+   if(shadow)panel.Effect=Shadow==0||GpuAdapter.Eco?null:new DropShadowEffect{BlurRadius=GpuAdapter.Limit(8+Shadow*.22),ShadowDepth=Shadow*.105,Opacity=Shadow*.004,Color=UiTheme.IsLight?Color.FromRgb(40,57,86):Colors.Black};
   }
   internal Brush Backdrop(Color baseColor,bool animate){
    if(Key=="solid"&&!Follow)return new SolidColorBrush(baseColor);

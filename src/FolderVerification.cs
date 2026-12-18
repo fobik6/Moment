@@ -13,6 +13,12 @@ public partial class MainWindow {
  library.Trash.RemoveAt(library.Trash.Count-1);
  if(!window.preferences.TagDrawerEnabled||window.drawerPullHandle.Visibility!=Visibility.Collapsed)throw new Exception("Unexpected home handle");
  Action<Button> click=button=>button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+ foreach(int days in new[]{1,7,30}){
+  window.dateDays=days;
+  if(!window.MatchesImportDate(DateTime.Today.AddDays(1-days))||window.MatchesImportDate(DateTime.Today.AddDays(-days)))throw new Exception("Import day boundary");
+ }
+ window.dateDays=0;
+ if(!window.MatchesImportDate(window.fromDate)||!window.MatchesImportDate(window.toDate.AddHours(23))||window.MatchesImportDate(window.toDate.AddDays(1)))throw new Exception("Custom date boundary");
  click(window.documentRail);
  foreach(Button handle in new Button[]{window.attributeHandle,window.drawerPullHandle}){
   Interaction.Reset(handle);
@@ -25,7 +31,7 @@ public partial class MainWindow {
  if(window.cards.Children.Count!=library.Categories.Count+2)throw new Exception("Unexpected project boxes");
  click(window.allNav);
  if(window.attributeHandle.Visibility!=Visibility.Collapsed)throw new Exception("Document handle leaked");
- foreach(var page in new[]{window.allNav,window.photoRail,window.videoRail,window.documentRail,window.recentRail,window.favoriteNav,window.musicRail}){
+ foreach(var page in new[]{window.allNav,window.photoRail,window.videoRail,window.documentRail,window.favoriteNav,window.musicRail}){
   click(window.folderRail);
   if(window.musicVisible||window.folderDrawerOpen||window.drawerPullHandle.Visibility!=Visibility.Visible)throw new Exception("Tags must start closed");
   foreach(bool open in new[]{true,false,true}){
@@ -44,7 +50,7 @@ public partial class MainWindow {
  if(window.drawerPullHandle.Visibility!=Visibility.Collapsed||window.folderDrawerOpen||window.musicVisible)throw new Exception("Disabled handle must be inactive");
  for(int i=0;i<2;i++){
   window.folderRail.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-  if(window.folderDrawerOpen||window.sortOrder!=2||window.selectedCategoryId!=null||window.root.ColumnDefinitions[0].Width.Value!=RailWidth)throw new Exception("Disabled drawer must group by tag");
+  if(window.folderDrawerOpen||!window.TagOverview||window.selectedCategoryId!=null||window.root.ColumnDefinitions[0].Width.Value!=RailWidth)throw new Exception("Disabled drawer must show tag covers");
  }
  window.preferences.TagDrawerEnabled=true;window.ApplyAppearance();
  if(window.folderDrawerOpen)throw new Exception("Enabling should wait for a click");

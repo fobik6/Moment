@@ -20,3 +20,5 @@ public class RemoveDialog:Window {
  public static void Preview(string root,string sample){var library=new Library(Path.Combine(root,"RemovePreviewLibrary"));var memory=library.Import(sample);memory.Name="山间的光 · Mountain light";string oldLanguage=Locale.Language;foreach(string language in new[]{"zh-CN","en-US"}){Locale.Language=language;var dialog=new RemoveDialog(library,memory);var content=(FrameworkElement)dialog.Content;dialog.Content=null;content.Measure(new Size(490,double.PositiveInfinity));int height=(int)Math.Ceiling(content.DesiredSize.Height);content.Arrange(new Rect(0,0,490,height));content.UpdateLayout();var bitmap=new RenderTargetBitmap(490,height,96,96,PixelFormats.Pbgra32);bitmap.Render(content);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));using(var file=File.Create(Path.Combine(root,"remove-dialog-"+language+".png")))png.Save(file);dialog.Close();}Locale.Language=oldLanguage;if(!File.Exists(library.PathOf(memory)))throw new IOException("Dialog preview unexpectedly removed media");}
 }
 }
+
+

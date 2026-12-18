@@ -55,7 +55,7 @@ namespace Moment {
    }
    contrast=light ? .68 : 1;
    var random=new Random(842+season);
-   particles=new Particle[(int)Math.Round(new[]{38,54,34,44}[season]*(GpuAdapter.Eco?0.4:GpuAdapter.Mode=="balanced"?0.7:1))];
+   particles=new Particle[new[]{38,54,34,44}[season]];
    for(int i=0;i<particles.Length;i++) {
     particles[i]=new Particle{x=random.NextDouble(),y=random.NextDouble(),depth=.48+.52*random.NextDouble(),
      phase=random.NextDouble()*Math.PI*2,speed=.8+.4*random.NextDouble()};
@@ -72,7 +72,7 @@ namespace Moment {
     b.GradientStops.Add(new GradientStop(c,1));
     b.Center=b.GradientOrigin=new Point(((i==0 ? .21 : i==1 ? .91 : .32)+.12)/1.24,
       ((i==0 ? .09 : i==1 ? .69 : 1.01)+.10)/1.2);
-    b.Opacity=(.37-.065*i)*(term<0?1:((term+1)%3==i?1.32:.88));
+    b.Opacity=(.26-.045*i)*(term<0?1:((term+1)%3==i?1.32:.88));
     b.Freeze();
     drift[i]=new TranslateTransform();
     var wash=new Border{Background=b,RenderTransform=drift[i],CacheMode=new BitmapCache(.5)};
@@ -137,7 +137,7 @@ namespace Moment {
   internal void Preview(double seconds) {Advance(seconds);}
 
   internal void Advance(double seconds) {
-   time=seconds;
+   time=seconds*.65;
    UpdateLight(ActualWidth,ActualHeight);
    layer.InvalidateVisual();
   }
@@ -166,7 +166,8 @@ namespace Moment {
    }
    if(w<=0 || h<=0)return;
 
-   for(int i=0;i<particles.Length;i++) {
+   int count=(int)Math.Round(particles.Length*GpuAdapter.Density);
+   for(int i=0;i<count;i++) {
     var p=particles[i];
     double z=p.depth,t=time*p.speed,phase=t*.83+p.phase;
     double fall=t*z*(season==1 ? 375 : season==3 ? 22 : 34);
@@ -179,13 +180,13 @@ namespace Moment {
     m.Translate(px,py);
     p.transform.Matrix=m;
     d.PushTransform(p.transform);
-    d.PushOpacity(VisibilityAt(px/w,py/h)*z*(season==1 ? .78 : .72));
-    d.DrawImage(shapes[season==3 && z<.68 ? 0 : i%3],new Rect(-20,-20,40,40));
+    d.PushOpacity(VisibilityAt(px/w,py/h)*z*(season==1 ? .46 : .42));
+    d.DrawImage(shapes[season==3 && z<.68 ? 0 : i%3],new Rect(-16,-16,32,32));
     d.Pop();d.Pop();
     if(season==1 && i<6) {
      double life=Wrap(t*.55+p.phase,1);
      double radius=3+life*28;
-     d.PushOpacity(.39*(1-life)*VisibilityAt(p.x,.38+.59*p.y));
+     d.PushOpacity(.22*(1-life)*VisibilityAt(p.x,.38+.59*p.y));
      d.DrawEllipse(null,ripple,new Point(p.x*w,(.38+.59*p.y)*h),radius,radius*.28);
      d.Pop();
     }
@@ -220,21 +221,29 @@ namespace Moment {
    seasonRendering=run;
    if(run) {
     seasonTime.Start();
-    CompositionTarget.Rendering+=TickSeason;
+    seasonFrame.Tick+=TickSeason;
+    seasonFrame.Interval=TimeSpan.FromMilliseconds(1000.0/GpuAdapter.Fps(IsActive || GpuAdapter.AppForeground(),preferences.BackgroundFps));
+    seasonFrame.Start();
    } else {
-    CompositionTarget.Rendering-=TickSeason;
+    seasonFrame.Stop();
+    seasonFrame.Tick-=TickSeason;
     seasonTime.Stop();
    }
   }
 
-  double nextSeasonFrame;
+  readonly System.Windows.Threading.DispatcherTimer seasonFrame=new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background);
+  readonly System.Windows.Threading.DispatcherTimer powerCheck=new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background){Interval=TimeSpan.FromSeconds(5)};
+  void CheckPower(){
+   powerCheck.IsEnabled=IsVisible && !seasonClosed && WindowState!=WindowState.Minimized;
+   if(!powerCheck.IsEnabled)return;
+   GpuAdapter.Refresh(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+   TrimThumbnails(0);
+  }
   void TickSeason(object sender,EventArgs e) {
    if(!preferences.DynamicRendering || weather==null){SyncSeasonClock();return;}
    double seconds=seasonTime.Elapsed.TotalSeconds;
-   if(seconds<nextSeasonFrame)return;
-   double interval=1.0/GpuAdapter.Fps(IsActive);
-   nextSeasonFrame=Math.Max(seconds,nextSeasonFrame+interval);
-   if(nextSeasonFrame<=seconds)nextSeasonFrame=seconds+interval;
+   var interval=TimeSpan.FromMilliseconds(1000.0/GpuAdapter.Fps(IsActive || GpuAdapter.AppForeground(),preferences.BackgroundFps));
+   if(seasonFrame.Interval!=interval)seasonFrame.Interval=interval;
    weather.Advance(seconds*(preferences.Material.Speed==1?.4:1));
   }
 
@@ -258,14 +267,16 @@ namespace Moment {
    if(!seasonInitialized) {
     seasonInitialized=true;
     PreviewMouseMove+=(sender,args)=>MaterialStyle.MoveLight(Background,this,args);
-    StateChanged+=delegate {SyncSeasonClock();};
+    powerCheck.Tick+=delegate {CheckPower();};
+    StateChanged+=delegate {CheckPower();SyncSeasonClock();};
     seasonCheck.Tick+=delegate {CheckSeason();};
     IsVisibleChanged+=delegate {
      SyncSeasonClock();
+     CheckPower();
      seasonCheck.IsEnabled=IsVisible && !seasonClosed;
      if(seasonCheck.IsEnabled)CheckSeason();
     };
-    Closed+=delegate {seasonClosed=true;seasonCheck.Stop();SyncSeasonClock();};
+    Closed+=delegate {seasonClosed=true;powerCheck.Stop();seasonCheck.Stop();SyncSeasonClock();};
    }
    bool solid=preferences.Interface=="solid";
    bool custom=!string.IsNullOrEmpty(preferences.Image);

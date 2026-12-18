@@ -219,7 +219,10 @@ __marimo__/
 
 # Moment local library, build and verification output
 Library/
+PhotoWorker/
 Moment.exe
+Moment-Windows.zip
+library-path.txt
 *.bak
 *.log
 _*verify*/

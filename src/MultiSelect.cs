@@ -237,32 +237,33 @@ public partial class MainWindow {
   }
  }
  async void HandleMainShortcuts(KeyEventArgs e) {
-  if (librarySearchBox!=null && librarySearchBox.IsKeyboardFocused && Keyboard.Modifiers==ModifierKeys.Control && e.Key==Key.F){librarySearchBox.SelectAll();e.Handled=true;return;}
+  var mods=Keyboard.Modifiers;
+  int action=Array.IndexOf(MainKeys.Read(preferences.Shortcuts),MainKeys.Name(e.Key,mods));
   if (removing || Keyboard.FocusedElement is PasswordBox || Keyboard.FocusedElement is TextBox) return;
-  var mods = Keyboard.Modifiers;
-  if (mods == ModifierKeys.Control && e.Key == Key.O) {
+  
+  if (action==0) {
    if (musicVisible && musicChannel != null) musicChannel.Choose(); else Choose();
    e.Handled = true;
-  } else if (mods == ModifierKeys.Control && e.Key == Key.A) {
+  } else if (action==1) {
    SelectAllVisible();
    e.Handled = true;
-  } else if (mods == ModifierKeys.Control && e.Key == Key.F) {
-   librarySearchBox.Focus();librarySearchBox.SelectAll();
+  } else if (action==2) {
+   MediaAnalysis();
    e.Handled=true;
-  } else if(mods==ModifierKeys.Control && e.Key==Key.Z){
+  } else if(action==3){
    UndoRemoval();
    e.Handled = true;
-  } else if (e.Key == Key.F5) {
+  } else if (action==4) {
    Refresh();
    status.Text = Locale.Language == "en-US" ? "Refreshed" : "已刷新";
    e.Handled = true;
   } else if (e.Key == Key.Escape && selectedIds.Count > 0) {
    ClearSelection();
    e.Handled = true;
-  } else if (mods==ModifierKeys.None && e.Key == Key.Delete && selectedIds.Count > 0) {
+  } else if (action==5 && selectedIds.Count > 0) {
    if(!e.IsRepeat){e.Handled=true;await RemoveTargets(lib.Items.Where(m=>selectedIds.Contains(m.Id)).ToList());}
    e.Handled = true;
-  } else if (mods==ModifierKeys.None && e.Key == Key.Space && selectedIds.Count == 1) {
+  } else if (action==6 && selectedIds.Count == 1) {
    var m = lib.Items.FirstOrDefault(x => selectedIds.Contains(x.Id));
    if (!e.IsRepeat && m != null) Open(m, false);
    e.Handled = true;
@@ -270,3 +271,4 @@ public partial class MainWindow {
  }
 }
 }
+

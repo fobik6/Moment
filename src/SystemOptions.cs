@@ -22,8 +22,14 @@ public static class SystemOptions {
   var staged=new List<string>();var published=new List<string>();bool committed=false;
   Directory.CreateDirectory(stage);
   try{
-   foreach(string file in Directory.GetFiles(old)){
-    string copied=Path.Combine(stage,Path.GetFileName(file));staged.Add(copied);File.Copy(file,copied,false);
+   var files=new List<string>(Directory.GetFiles(old));
+   var bin=Path.Combine(old,".trash");
+   if(Directory.Exists(bin)){
+    Directory.CreateDirectory(Path.Combine(stage,".trash"));
+    files.AddRange(Directory.GetFiles(bin));
+   }
+   foreach(string file in files){
+    string copied=Path.Combine(stage,file.Substring(old.Length));staged.Add(copied);File.Copy(file,copied,false);
     using(var hash=System.Security.Cryptography.SHA256.Create())using(var original=File.OpenRead(file))using(var copy=File.OpenRead(copied))
      if(!System.Linq.Enumerable.SequenceEqual(hash.ComputeHash(original),hash.ComputeHash(copy)))throw new IOException(Locale.Get("迁移校验失败，原媒体库保持不变。"));
    }
@@ -31,7 +37,11 @@ public static class SystemOptions {
    foreach(var item in checkedLibrary.Items)if(!File.Exists(checkedLibrary.PathOf(item)))throw new IOException(Locale.Get("迁移校验失败，原媒体库保持不变。"));
    string nextImage=settings.Image;
    if(!string.IsNullOrEmpty(nextImage)&&string.Equals(Normalize(Path.GetDirectoryName(nextImage)),old,StringComparison.OrdinalIgnoreCase))nextImage=Path.Combine(target,Path.GetFileName(nextImage));
-   foreach(string file in staged){string final=Path.Combine(target,Path.GetFileName(file));File.Move(file,final);published.Add(final);}
+   var stagedBin=Path.Combine(stage,".trash");
+   if(Directory.Exists(stagedBin))Directory.CreateDirectory(Path.Combine(target,".trash"));
+   staged=new List<string>(Directory.GetFiles(stage,"*",SearchOption.AllDirectories));
+   foreach(string file in staged){string final=Path.Combine(target,file.Substring(stage.Length+1));File.Move(file,final);published.Add(final);}
+   if(Directory.Exists(stagedBin))Directory.Delete(stagedBin);
    var result=new Library(target);Directory.Delete(stage);committed=true;
    settings.Image=nextImage;settings.LibraryPath=target;return result;
   }finally{
@@ -39,6 +49,8 @@ public static class SystemOptions {
     // Only files staged or published by this operation are eligible for cleanup.
     foreach(string file in staged)try{if(File.Exists(file))File.Delete(file);}catch{}
     foreach(string file in published)try{if(File.Exists(file))File.Delete(file);}catch{}
+    try{Directory.Delete(Path.Combine(stage,".trash"));}catch{}
+    try{Directory.Delete(Path.Combine(target,".trash"));}catch{}
     try{if(Directory.Exists(stage))Directory.Delete(stage);}catch{}
     if(!existed)try{Directory.Delete(target);}catch{}
    }

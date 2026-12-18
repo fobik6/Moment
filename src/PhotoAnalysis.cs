@@ -30,6 +30,8 @@ internal class PhotoAnalysis {
     if(exposure>0)result.Exposure=exposure<1?"1/"+Math.Round(1/exposure).ToString("0",CultureInfo.InvariantCulture)+" s":exposure.ToString("0.##",CultureInfo.InvariantCulture)+" s";
     if(aperture>0)result.Aperture="ƒ/"+aperture.ToString("0.#",CultureInfo.InvariantCulture);if(focal>0)result.Focal=focal.ToString("0.#",CultureInfo.InvariantCulture)+" mm";
    }
+   var cached=LocalPhoto.Colors(path);
+   if(cached!=null){result.Palette=cached;return result;}
    var sample=new BitmapImage();sample.BeginInit();sample.CacheOption=BitmapCacheOption.OnLoad;sample.UriSource=new Uri(path);if(result.Width>=result.Height)sample.DecodePixelWidth=Math.Min(128,result.Width);else sample.DecodePixelHeight=Math.Min(128,result.Height);sample.EndInit();sample.Freeze();
    result.Palette=Extract(sample);
   }catch(Exception ex){result.Error=ex is FileNotFoundException?"missing":"unreadable";}return result;

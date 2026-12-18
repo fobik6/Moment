@@ -1,0 +1,80 @@
+﻿"""Local fixtures for the packaged worker. Does not contact any external model."""
+import base64
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+from io import BytesIO
+
+
+class Mock(BaseHTTPRequestHandler):
+    def do_POST(self):
+        data = self.rfile.read(int(self.headers["Content-Length"]))
+        assert b"private-file" not in data
+        if self.path.endswith("transcriptions"):
+            assert b"audio.wav" in data
+            value = dict(text="sample")
+        else:
+            messages = json.loads(data)["messages"]
+            content = messages[0]["content"]
+            if isinstance(content, list):
+                result = str(len(content)-1)
+            elif "Semantic search" in content:
+                result = "[1]"
+            elif "router" in content:
+                result = '{"intent":"project","labels":["demo"]}'
+            elif "reviewer" in content:
+                result = '["demo","demo"]'
+            else:
+                assert "sharedLabels" in messages[1]["content"]
+                result = '["demo"]'
+            value = {"choices":[{"message":{"content":result}}]}
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+
+def test(worker):
+    server = HTTPServer(("127.0.0.1",0), Mock)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    url = "http://127.0.0.1:%d/" % server.server_port
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        photo = root/"private-file.png"
+        video = root/"private-file.avi"
+        audio = root/"private-file.wav"
+        audio.write_bytes(b"RIFFtest")
+        Image.new("RGBA",(399,211),(99,100,111,128)).save(photo)
+        writer=cv2.VideoWriter(str(video),cv2.VideoWriter_fourcc(*"MJPG"),10,(64,64))
+        for i in range(20):
+            writer.write(np.full((64,64,3),i*10,np.uint8))
+        writer.release()
+        def run(mode,paths):
+            files=[dict(path=str(p),name="demo",tags=[],kind="video" if p==video else "photo") for p in paths]
+            payload=dict(mode=mode,task="media",model="mock",files=files,query="demo",url=url+("transcriptions" if mode=="audio" else "chat"))
+            if mode=="sort":
+                payload.update(task="sort",instruction="demo",files=[dict(name=f["name"],kind=f["kind"]) for f in files])
+            return json.loads(subprocess.check_output(worker+["ai"],input=json.dumps(payload).encode()+b"\n",timeout=40))
+        assert len(run("duplicates",[photo,photo,video]))==2
+        assert run("faces",[photo])==[]
+        assert run("audio",[audio])==[[0,"sample"]]
+        assert run("vision",[photo,video])==[[0,"1"],[1,"4"]]
+        assert run("search",[photo,video])[0][0]==1
+        assert run("sort",[photo,video])==["demo","demo"]
+        raw=subprocess.check_output(worker+["upscale"],input=photo.read_bytes(),timeout=60)
+        image=Image.open(BytesIO(raw))
+        assert image.size==(798,422) and image.getpixel((20,10))[3]==128
+    server.shutdown()
+    server.server_close()
+    print("PASS: duplicate, face scan, audio, video, photo, search, routing, review, tiled 2x and alpha")
+
+
+if __name__=="__main__":
+    test(sys.argv[1:] or [sys.executable,"-I",str(Path(__file__).with_name("photo.py"))])

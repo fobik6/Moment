@@ -74,6 +74,7 @@ namespace Moment {
 
   static SolidColorBrush BrandInk(){return UiTheme.Brush(UiTheme.IsLight?"#214577":"#D4E7FF");}
   Button brandBadge;
+  const double BrandSize=40;
   Button BuildBrandBadge(){
    var label=Text("映集",16,BrandInk());
    label.FontWeight=FontWeights.SemiBold;
@@ -87,14 +88,14 @@ namespace Moment {
    group.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
    var icon=new FrameworkElementFactory(typeof(Image),"BrandIcon");
    icon.SetValue(Image.SourceProperty,BrandMark.Render(96,true));
-   icon.SetValue(FrameworkElement.WidthProperty,30d);
-   icon.SetValue(FrameworkElement.HeightProperty,30d);
-   icon.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,6,0));
+   icon.SetValue(FrameworkElement.WidthProperty,BrandSize);
+   icon.SetValue(FrameworkElement.HeightProperty,BrandSize);
+   icon.SetValue(FrameworkElement.MarginProperty,new Thickness(0,0,(RailWidth-BrandSize)/2,0));
    icon.SetValue(RenderOptions.BitmapScalingModeProperty,BitmapScalingMode.HighQuality);
    group.AppendChild(icon);
    group.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
    surface.AppendChild(group);
-   brandBadge=new Button{Content=label,Height=36,Background=Brushes.Transparent,
+   brandBadge=new Button{Content=label,Height=44,Background=Brushes.Transparent,
     BorderThickness=new Thickness(0),Cursor=System.Windows.Input.Cursors.Hand,
     Template=new ControlTemplate(typeof(Button)){VisualTree=surface}};
    brandBadge.Click+=(s,e)=>ShowRailHome();

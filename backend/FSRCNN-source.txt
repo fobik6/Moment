@@ -1,0 +1,1 @@
+FSRCNN x2 model from https://github.com/Saafke/FSRCNN_Tensorflow (Apache-2.0). Unmodified model. See FSRCNN-LICENSE.txt.

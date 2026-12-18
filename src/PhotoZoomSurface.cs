@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
@@ -41,6 +41,7 @@ public partial class Viewer {
   photoTools.Children.Add(ViewerButton("+",()=>ZoomPhoto(1.2)));
   foreach(string mode in new[]{"fit","fill","actual"}){string selected=mode;
   photoTools.Children.Add(ViewerButton(mode=="fit"?"适应窗口":mode=="fill"?"填满":"1:1",()=>{if(photoSurface!=null)photoSurface.SetSizing(selected);}));}
+ photoTools.Children.Add(ViewerButton(Locale.Language=="en-US"?"Edit":"修图",EditCurrentPhoto));
  return photoTools;}
  void ZoomPhoto(double factor){if(photoSurface!=null)photoSurface.Zoom(factor,new Point(photoSurface.ActualWidth/2,photoSurface.ActualHeight/2));}
  void ViewerKeys(object sender,KeyEventArgs e){if(e.Handled)return;if(e.Key==Key.Escape){Close();e.Handled=true;return;}if(photoSurface!=null){if(e.Key==Key.Add||e.Key==Key.OemPlus){ZoomPhoto(1.2);e.Handled=true;}else if(e.Key==Key.Subtract||e.Key==Key.OemMinus){ZoomPhoto(1/1.2);e.Handled=true;}else if(e.Key==Key.D0||e.Key==Key.NumPad0){photoSurface.SetSizing("fit");e.Handled=true;}}if(e.OriginalSource is System.Windows.Controls.Slider)return;if(e.Key==Key.Right){Move(1);e.Handled=true;}if(e.Key==Key.Left){Move(-1);e.Handled=true;}}

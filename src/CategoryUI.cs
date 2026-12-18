@@ -25,14 +25,14 @@ public partial class MainWindow {
  bool MatchesType(Memory m){
   switch(filter){
    case "照片":return m.IsPhoto;
-   case "文档":return true;
+   case "文档":return m.Document;
    case "视频":return m.Video;
    case "音频":return m.Audio;
    default:return filter=="全部";
   }
  }
- List<Memory> CategoryScope(bool allTypes=false){return lib.Items.Where(m=>InZone(m)&&(activeProject==null||activeProject==(m.ProjectId??""))&&(allTypes||MatchesType(m))&&(!favorites||m.Favorite)&&(!recentOnly||m.Added>=DateTime.Now.AddDays(-30))&&(selectedCategoryId==null||(selectedCategoryId==""?!lib.HasCategory(m.CategoryId):m.TagIds.Contains(selectedCategoryId)))).ToList();}
- string CurrentCategoryTitle(){if(recentOnly)return CategoryText("最近导入","Recent imports");if(selectedCategoryId==null){if(!favorites&&filter=="视频")return Locale.Get("视频");if(!favorites&&filter=="文档")return Locale.Get("文档");return Locale.Get(favorites?"我的收藏":"所有回忆");}var category=lib.Categories.FirstOrDefault(c=>c.Id==selectedCategoryId);return category==null?CategoryText("未分类","Uncategorized"):category.Name;}
+ List<Memory> CategoryScope(bool allTypes=false){return lib.Items.Where(m=>InZone(m)&&(activeProject==null||activeProject==(m.ProjectId??""))&&(allTypes||MatchesType(m))&&(!favorites||m.Favorite)&&(!recentOnly||MatchesImportDate(m.Added))&&(selectedCategoryId==null||(selectedCategoryId==""?!lib.HasCategory(m.CategoryId):m.TagIds.Contains(selectedCategoryId)))).ToList();}
+ string CurrentCategoryTitle(){if(TagOverview)return CategoryText("标签","Tags");if(selectedCategoryId==null){if(!favorites&&filter=="视频")return Locale.Get("视频");if(!favorites&&filter=="文档")return Locale.Get("文档");return Locale.Get(favorites?"我的收藏":"所有回忆");}var category=lib.Categories.FirstOrDefault(c=>c.Id==selectedCategoryId);return category==null?CategoryText("未分类","Uncategorized"):category.Name;}
  TextBlock FolderText(string value,double size,Brush color){var text=Text(value,size,color);text.Tag=null;text.Margin=new Thickness(0);return text;}
  UIElement BuildCategoryNavigation(){
   var layout=new Grid{Background=Brushes.Transparent};

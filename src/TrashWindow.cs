@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -35,7 +35,7 @@ namespace Moment {
    var w=new Window{Title=CategoryText("最近删除","Recently deleted"),Width=590,Height=424,MinWidth=490,MinHeight=320,
     WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,FontFamily=FontFamily,Foreground=UiTheme.Text,
     Background=preferences.Material.Backdrop(Ink.Color,false)};
-   ModernInputs(w);DesktopChrome.InstallFrameless(w,44);
+   ModernInputs(w);DesktopChrome.InstallFrameless(w,44,preferences.Material.Radius);
    var panel=new DockPanel{Margin=new Thickness(22,10,22,20)};w.Content=panel;
    var bar=new DockPanel{Height=36};DockPanel.SetDock(bar,Dock.Top);panel.Children.Add(bar);
    var close=MakeCaptionButton("M2,2 L12,12 M12,2 L2,12",CategoryText("关闭","Close"),w.Close,true);
@@ -51,7 +51,16 @@ namespace Moment {
    var stack=new Grid();var surface=new Border{Child=stack,Padding=new Thickness(10)};
    preferences.Material.Apply(surface,false);panel.Children.Add(surface);
    var list=new ListBox{Background=Brushes.Transparent,BorderThickness=new Thickness(0),Foreground=UiTheme.Text,HorizontalContentAlignment=HorizontalAlignment.Stretch};
-   ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+   // Let the material panel paint the entire viewport, including unused rows.
+   var viewport=new FrameworkElementFactory(typeof(ScrollViewer));
+   viewport.SetValue(Control.BackgroundProperty,Brushes.Transparent);
+   viewport.SetValue(Control.BorderThicknessProperty,new Thickness(0));
+   viewport.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty,ScrollBarVisibility.Disabled);
+   viewport.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty,ScrollBarVisibility.Auto);
+   viewport.SetValue(ScrollViewer.CanContentScrollProperty,true);
+   viewport.SetValue(UIElement.FocusableProperty,false);
+   viewport.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
+   list.Template=new ControlTemplate(typeof(ListBox)){VisualTree=viewport};
    var template=new FrameworkElementFactory(typeof(Border));template.Name="row";
    template.SetValue(Border.CornerRadiusProperty,new CornerRadius(11));template.SetValue(Border.BackgroundProperty,Brushes.Transparent);
    template.SetValue(Border.PaddingProperty,new Thickness(14,10,14,10));template.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
