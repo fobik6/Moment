@@ -123,8 +123,9 @@ namespace Moment {
       var listJson=await Task.Run(()=>BackendService.GetJson("/tasks"));
       if(!w.IsVisible)return;
       var dict=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(listJson);
-      var arr=dict["tasks"] as object[]??new object[0];
-      results.Text=string.Join("\r\n\r\n",arr.OfType<System.Collections.Generic.Dictionary<string,object>>().Select(t=>
+      var arr=dict["tasks"] as System.Collections.IEnumerable;
+      var items=arr==null?Enumerable.Empty<System.Collections.Generic.Dictionary<string,object>>():arr.OfType<System.Collections.Generic.Dictionary<string,object>>();
+      results.Text=string.Join("\r\n\r\n",items.Select(t=>
        "["+t["status"]+"] "+t["kind"]+" ("+t["cursor"]+"/"+t["total"]+")  #"+t["id"]+"\r\n"+t["message"]));
       note.Text="后台增量索引已入队，可安全关闭窗口，任务将在后台持续运行";
       return;

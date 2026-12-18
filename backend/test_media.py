@@ -214,7 +214,8 @@ def test(worker):
             assert call("GET", "/health", tok="wrong-token")[0] == 401
             # Authorized health check + palette + AI offline search
             st, body = call("GET", "/health")
-            assert st == 200 and json.loads(body)["status"] == "ok"
+            health_obj = json.loads(body)
+            assert st == 200 and health_obj["status"] == "ok" and "active_tasks" in health_obj and "feature_cache_count" in health_obj and "doc_fts_count" in health_obj, health_obj
             st, body = call("POST", "/photo/palette", {"path": str(photo)})
             assert st == 200 and len(json.loads(body)["colors"]) >= 3
             # Enqueue persistent background index_all task and wait for completion

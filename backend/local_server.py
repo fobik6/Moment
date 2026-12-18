@@ -5,6 +5,8 @@ and persistent background task queue management inside a single authenticated pr
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import secrets
@@ -13,9 +15,27 @@ import threading
 import time
 
 import ai_worker
+from doc_index import DocumentIndex
+from feature_store import FeatureStore
 import media_ops
 import photo
 from task_queue import TaskQueue
+
+
+def _setup_logger():
+    logger = logging.getLogger("moment.backend")
+    if logger.handlers:
+        return logger
+    logger.setLevel(logging.INFO)
+    try:
+        log_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Moment"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(log_dir / "backend.log", maxBytes=1024 * 1024, backupCount=2, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logger.addHandler(handler)
+    except Exception:
+        logger.addHandler(logging.NullHandler())
+    return logger
 
 
 class MomentLocalServer:
@@ -23,7 +43,10 @@ class MomentLocalServer:
         self.token = token or secrets.token_urlsafe(32)
         self.started_at = time.time()
         self.last_activity = time.time()
+        self.logger = _setup_logger()
         self.queue = TaskQueue(db_path=task_db, feature_db=feature_db, doc_db=doc_db)
+        self.feature_db = feature_db
+        self.doc_db = doc_db
         self._shutdown_event = threading.Event()
         parent = self
 
@@ -35,7 +58,8 @@ class MomentLocalServer:
                 pass
 
             def _check_auth(self):
-                if self.headers.get("X-Moment-Token") != parent.token:
+                provided = self.headers.get("X-Moment-Token") or ""
+                if not secrets.compare_digest(provided, parent.token):
                     self._send_json(401, {"error": "unauthorized"})
                     return False
                 parent.last_activity = time.time()
@@ -61,15 +85,33 @@ class MomentLocalServer:
                 self._send_bytes(code, raw, "application/json; charset=utf-8")
 
             def do_GET(self):
+                t0 = time.monotonic()
                 if not self._check_auth():
+                    parent.logger.warning("GET %s -> 401", self.path.split("?")[0])
                     return
                 try:
                     if self.path == "/health":
+                        all_tasks = parent.queue.list_tasks(50)
+                        active_tasks = sum(1 for t in all_tasks if t["status"] in ("pending", "running"))
+                        f_count = d_count = 0
+                        try:
+                            with FeatureStore(parent.feature_db) as fs:
+                                f_count = fs.conn.execute("SELECT COUNT(*) FROM media_features").fetchone()[0]
+                        except Exception:
+                            pass
+                        try:
+                            with DocumentIndex(parent.doc_db) as di:
+                                d_count = di.conn.execute("SELECT COUNT(*) FROM doc_meta").fetchone()[0]
+                        except Exception:
+                            pass
                         self._send_json(200, {
                             "status": "ok",
                             "pid": os.getpid(),
                             "uptime": round(time.time() - parent.started_at, 2),
-                            "tasks": len(parent.queue.list_tasks(50)),
+                            "active_tasks": active_tasks,
+                            "tasks": len(all_tasks),
+                            "feature_cache_count": f_count,
+                            "doc_fts_count": d_count,
                         })
                     elif self.path == "/tasks":
                         self._send_json(200, {"tasks": parent.queue.list_tasks(30)})
@@ -83,6 +125,7 @@ class MomentLocalServer:
                     else:
                         self._send_json(404, {"error": "not found"})
                 except Exception as exc:
+                    parent.logger.error("GET %s failed: %s (%.1fms)", self.path.split("?")[0], type(exc).__name__, (time.monotonic() - t0) * 1000)
                     self._send_json(500, {"error": str(exc)})
 
             def do_POST(self):
@@ -106,7 +149,7 @@ class MomentLocalServer:
                     data = json.loads(body.decode("utf-8-sig")) if body else {}
 
                     if self.path == "/photo/palette":
-                        cols = photo.indexed_colors(Path(data["path"]), persistent=False)
+                        cols = photo.indexed_colors(Path(data["path"]), persistent=True)
                         self._send_json(200, {"colors": cols})
                     elif self.path == "/photo/decode":
                         raw = photo.decode_bytes(data["path"])
@@ -140,8 +183,10 @@ class MomentLocalServer:
                         self._send_json(404, {"error": "not found"})
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) and 300 <= exc.code <= 599 else 502
+                    parent.logger.warning("POST %s -> HTTP %d", self.path.split("?")[0], code)
                     self._send_json(code, {"error": f"HTTP {code}"})
                 except Exception as exc:
+                    parent.logger.error("POST %s failed: %s", self.path.split("?")[0], type(exc).__name__)
                     self._send_json(500, {"error": str(exc)})
 
         self.httpd = ThreadingHTTPServer((host, port), Handler)
@@ -165,6 +210,7 @@ class MomentLocalServer:
             self.httpd.serve_forever(poll_interval=0.25)
         finally:
             self.queue.shutdown()
+            photo.close_palette_db()
             self.httpd.server_close()
 
 

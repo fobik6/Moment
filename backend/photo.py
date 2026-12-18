@@ -6,9 +6,12 @@ from pathlib import Path
 import sqlite3
 import struct
 import sys
+import threading
 
 _SR_MODEL = None
+_SR_LOCK = threading.Lock()
 _PALETTE_DB = None
+_PALETTE_LOCK = threading.Lock()
 _PALETTE_WRITES = 0
 
 
@@ -45,7 +48,7 @@ def _get_palette_db(persistent=False):
         return _PALETTE_DB
     folder = Path(os.environ["LOCALAPPDATA"]) / "Moment"
     folder.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(folder / "palette-v1.sqlite", timeout=2)
+    db = sqlite3.connect(folder / "palette-v1.sqlite", timeout=2, check_same_thread=False)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA synchronous=NORMAL")
     db.execute("CREATE TABLE IF NOT EXISTS colors (id TEXT PRIMARY KEY, modified INTEGER, size INTEGER, palette TEXT, updated INTEGER)")
@@ -54,30 +57,48 @@ def _get_palette_db(persistent=False):
     return db
 
 
+def close_palette_db():
+    global _PALETTE_DB
+    with _PALETTE_LOCK:
+        if _PALETTE_DB is not None:
+            try:
+                _PALETTE_DB.close()
+            except Exception:
+                pass
+            _PALETTE_DB = None
+
+
 def indexed_colors(path, persistent=False):
     global _PALETTE_WRITES
     from PIL import Image
     stat = path.stat()
     key = hashlib.sha256(os.fsencode(str(path.resolve()))).hexdigest()
-    db = _get_palette_db(persistent=persistent)
-    try:
-        row = db.execute("SELECT palette FROM colors WHERE id=? AND modified=? AND size=?",
-                         (key, stat.st_mtime_ns, stat.st_size)).fetchone()
-        if row:
-            return json.loads(row[0])
-        with Image.open(path) as image:
-            colors = palette(image)
-        with db:
-            db.execute("INSERT OR REPLACE INTO colors VALUES(?,?,?,?,unixepoch())",
-                       (key, stat.st_mtime_ns, stat.st_size, json.dumps(colors)))
-            _PALETTE_WRITES += 1
-            if not persistent or _PALETTE_WRITES >= 50:
-                _PALETTE_WRITES = 0
-                db.execute("DELETE FROM colors WHERE rowid IN (SELECT rowid FROM colors ORDER BY updated DESC LIMIT -1 OFFSET 10000)")
-        return colors
-    finally:
-        if not persistent:
-            db.close()
+    with _PALETTE_LOCK:
+        db = _get_palette_db(persistent=persistent)
+        try:
+            row = db.execute("SELECT palette FROM colors WHERE id=? AND modified=? AND size=?",
+                             (key, stat.st_mtime_ns, stat.st_size)).fetchone()
+            if row:
+                return json.loads(row[0])
+        finally:
+            if not persistent:
+                db.close()
+    with Image.open(path) as image:
+        colors = palette(image)
+    with _PALETTE_LOCK:
+        db = _get_palette_db(persistent=persistent)
+        try:
+            with db:
+                db.execute("INSERT OR REPLACE INTO colors VALUES(?,?,?,?,unixepoch())",
+                           (key, stat.st_mtime_ns, stat.st_size, json.dumps(colors)))
+                _PALETTE_WRITES += 1
+                if not persistent or _PALETTE_WRITES >= 50:
+                    _PALETTE_WRITES = 0
+                    db.execute("DELETE FROM colors WHERE rowid IN (SELECT rowid FROM colors ORDER BY updated DESC LIMIT -1 OFFSET 10000)")
+        finally:
+            if not persistent:
+                db.close()
+    return colors
 
 
 def decode_bytes(path):
@@ -169,8 +190,9 @@ def enhance_bytes(data, upscale=False, on_progress=None):
     out = cv.cvtColor(lab, cv.COLOR_LAB2BGR)
     h, w = out.shape[:2]
     if upscale:
-        sr = _get_sr_model(cv)
-        out = _upscale_feathered(sr, out, np, on_progress=on_progress)
+        with _SR_LOCK:
+            sr = _get_sr_model(cv)
+            out = _upscale_feathered(sr, out, np, on_progress=on_progress)
     if src.ndim == 3 and src.shape[2] == 4:
         alpha = src[:, :, 3]
         if alpha.dtype == np.uint16:
@@ -246,12 +268,7 @@ def serve():
             except Exception as exc:
                 _write_frame(out, 1, str(exc).encode("utf-8", errors="replace"))
     finally:
-        if _PALETTE_DB is not None:
-            try:
-                _PALETTE_DB.close()
-            except Exception:
-                pass
-            _PALETTE_DB = None
+        close_palette_db()
 
 
 if __name__ == "__main__":

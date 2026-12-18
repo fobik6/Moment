@@ -145,6 +145,94 @@ class FeatureStore:
                 with self.conn:
                     self.conn.execute(f"UPDATE media_features SET {', '.join(updates)} WHERE path_hash=?", params)
 
+    def get_records_batch(self, items):
+        """Batch fetch cached feature dicts for [(id_key, path, stat), ...], returning {id_key: record}."""
+        key_map = {}
+        for id_key, path, stat in items:
+            try:
+                pk = path_key(path)
+                key_map.setdefault(pk, []).append((id_key, stat))
+            except OSError:
+                continue
+        result = {}
+        keys = list(key_map.keys())
+        for start in range(0, len(keys), 400):
+            chunk = keys[start:start + 400]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"SELECT path_hash, path, mtime_ns, size, kind, sha256, dhash, width, height, palette_json, exif_json, faces_json "
+                f"FROM media_features WHERE path_hash IN ({placeholders})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                pk = row[0]
+                for id_key, stat in key_map.get(pk, ()):
+                    if row[2] == stat.st_mtime_ns and row[3] == stat.st_size:
+                        result[id_key] = {
+                            "path_hash": pk,
+                            "path": row[1],
+                            "mtime_ns": row[2],
+                            "size": row[3],
+                            "kind": row[4],
+                            "sha256": row[5],
+                            "dhash": row[6],
+                            "width": row[7],
+                            "height": row[8],
+                            "palette": json.loads(row[9]) if row[9] else None,
+                            "exif": json.loads(row[10]) if row[10] else None,
+                            "faces": json.loads(row[11]) if row[11] else None,
+                        }
+        return result
+
+    def upsert_batch(self, entries):
+        """Batch merge [(path, stat, kind, fields_dict), ...] inside a single SQLite transaction."""
+        if not entries:
+            return
+        now = int(time.time())
+        with self.conn:
+            for path, stat, kind, fields in entries:
+                p = Path(path)
+                if stat is None:
+                    stat = p.stat()
+                key = path_key(p)
+                row = self.conn.execute(
+                    "SELECT mtime_ns, size, kind FROM media_features WHERE path_hash=?", (key,)
+                ).fetchone()
+                if row is None or row[0] != stat.st_mtime_ns or row[1] != stat.st_size:
+                    self.conn.execute(
+                        "INSERT OR REPLACE INTO media_features "
+                        "(path_hash, path, mtime_ns, size, kind, sha256, dhash, width, height, palette_json, exif_json, faces_json, updated) "
+                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (key, str(p.resolve()), stat.st_mtime_ns, stat.st_size, kind or "",
+                         fields.get("sha256"), fields.get("dhash"), fields.get("width"), fields.get("height"),
+                         json.dumps(fields["palette"]) if fields.get("palette") is not None else None,
+                         json.dumps(fields["exif"], ensure_ascii=False) if fields.get("exif") is not None else None,
+                         json.dumps(fields["faces"]) if fields.get("faces") is not None else None, now),
+                    )
+                else:
+                    updates, params = [], []
+                    mapping = {
+                        "sha256": ("sha256", lambda v: v),
+                        "dhash": ("dhash", lambda v: v),
+                        "width": ("width", lambda v: v),
+                        "height": ("height", lambda v: v),
+                        "palette": ("palette_json", lambda v: json.dumps(v)),
+                        "exif": ("exif_json", lambda v: json.dumps(v, ensure_ascii=False)),
+                        "faces": ("faces_json", lambda v: json.dumps(v)),
+                    }
+                    for k, (col, enc) in mapping.items():
+                        if k in fields and fields[k] is not None:
+                            updates.append(f"{col}=?")
+                            params.append(enc(fields[k]))
+                    if kind and not row[2]:
+                        updates.append("kind=?")
+                        params.append(kind)
+                    if updates:
+                        updates.append("updated=?")
+                        params.append(now)
+                        params.append(key)
+                        self.conn.execute(f"UPDATE media_features SET {', '.join(updates)} WHERE path_hash=?", params)
+
     def stats(self):
         total = self.conn.execute("SELECT COUNT(*) FROM media_features").fetchone()[0]
         stale = 0

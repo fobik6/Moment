@@ -53,11 +53,15 @@ def _photo_dhash(path):
     return bits
 
 
-def duplicates(files, feature_db=None):
+def duplicates(files, feature_db=None, should_stop=None):
+    def stopped():
+        return should_stop is not None and should_stop()
     sizes = defaultdict(list)
     result = []
     stats_map = {}
     for i, item in enumerate(files):
+        if stopped():
+            return result
         try:
             st = Path(item["path"]).stat()
             sizes[st.st_size].append(i)
@@ -66,26 +70,19 @@ def duplicates(files, feature_db=None):
             result.append([i, "文件不可读"])
 
     with FeatureStore(feature_db) as store:
+        cached_records = store.get_records_batch([(idx, files[idx]["path"], st) for idx, st in stats_map.items()])
         # Stage 1 & 2: incremental SHA-256 with partial head+tail pre-filter for uncached same-size files
         exact_groups = defaultdict(list)
         need_partial = []
         for sz, indices in sizes.items():
             if len(indices) < 2:
                 continue
-            uncached = []
             for idx in indices:
-                rec = store.get_record(files[idx]["path"], stats_map[idx])
+                rec = cached_records.get(idx)
                 if rec and rec.get("sha256"):
                     exact_groups[rec["sha256"]].append(idx)
                 else:
-                    uncached.append(idx)
-            if uncached:
-                # If some files already have cached sha256, we still need sha256 for uncached same-size peers
-                if len(uncached) == len(indices):
-                    need_partial.extend(uncached)
-                else:
-                    for idx in uncached:
-                        need_partial.append(idx)
+                    need_partial.append(idx)
 
         partial_groups = defaultdict(list)
         if need_partial:
@@ -108,8 +105,11 @@ def duplicates(files, feature_db=None):
             if len(indices) >= 2 or sz in cached_sizes:
                 exact_candidates.extend(indices)
 
-        if exact_candidates:
+        batch_writes = []
+        if exact_candidates and not stopped():
             def calc_full(idx):
+                if stopped():
+                    return idx, None, None
                 try:
                     return idx, _full_sha256_hex(files[idx]["path"]), None
                 except OSError:
@@ -118,9 +118,9 @@ def duplicates(files, feature_db=None):
                 for idx, digest, err in pool.map(calc_full, exact_candidates):
                     if err:
                         result.append([idx, err])
-                    else:
+                    elif digest is not None:
                         exact_groups[digest].append(idx)
-                        store.upsert(files[idx]["path"], stats_map[idx], kind=files[idx].get("kind", ""), sha256=digest)
+                        batch_writes.append((files[idx]["path"], stats_map[idx], files[idx].get("kind", ""), {"sha256": digest}))
 
         exact_matched = set()
         for number, members in enumerate((g for g in exact_groups.values() if len(g) > 1), 1):
@@ -134,13 +134,15 @@ def duplicates(files, feature_db=None):
             hashes = []
             need_dhash = []
             for idx in photo_indices:
-                rec = store.get_record(files[idx]["path"], stats_map[idx])
+                rec = cached_records.get(idx)
                 if rec and rec.get("dhash"):
                     hashes.append((idx, int(rec["dhash"], 16)))
                 else:
                     need_dhash.append(idx)
-            if need_dhash:
+            if need_dhash and not stopped():
                 def calc_dhash(idx):
+                    if stopped():
+                        return idx, None
                     try:
                         return idx, _photo_dhash(files[idx]["path"])
                     except Exception:
@@ -149,7 +151,7 @@ def duplicates(files, feature_db=None):
                     for idx, h in pool.map(calc_dhash, need_dhash):
                         if h is not None:
                             hashes.append((idx, h))
-                            store.upsert(files[idx]["path"], stats_map[idx], kind="photo", dhash=f"{h:016x}")
+                            batch_writes.append((files[idx]["path"], stats_map[idx], "photo", {"dhash": f"{h:016x}"}))
             hashes.sort(key=lambda x: x[0])
             visited = set()
             sim_group_num = 0
@@ -166,10 +168,14 @@ def duplicates(files, feature_db=None):
                     sim_group_num += 1
                     for idx in cluster:
                         result.append([idx, f"视觉相似 · 第 {sim_group_num} 组（请核对）"])
+        if batch_writes:
+            store.upsert_batch(batch_writes)
     return result
 
 
-def faces(files, feature_db=None):
+def faces(files, feature_db=None, should_stop=None):
+    def stopped():
+        return should_stop is not None and should_stop()
     import cv2 as cv
     import numpy as np
     cv.setNumThreads(2)
@@ -179,6 +185,8 @@ def faces(files, feature_db=None):
 
     def extract_one(args):
         idx, path = args
+        if stopped():
+            return idx, None, None
         try:
             detector = cv.CascadeClassifier(cascade_path)
             clahe = cv.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
@@ -217,24 +225,28 @@ def faces(files, feature_db=None):
     with FeatureStore(feature_db) as store:
         for i, item in enumerate(files):
             try:
-                st = Path(item["path"]).stat()
-                stats_map[i] = st
-                rec = store.get_record(item["path"], st)
-                if rec and rec.get("faces") is not None:
-                    cached_descs[i] = decode_face_vectors(rec["faces"])
-                else:
-                    need_extract.append((i, item["path"]))
+                stats_map[i] = Path(item["path"]).stat()
             except OSError:
                 result.append([i, "无法分析"])
+        cached_records = store.get_records_batch([(i, files[i]["path"], st) for i, st in stats_map.items()])
+        for i in stats_map:
+            rec = cached_records.get(i)
+            if rec and rec.get("faces") is not None:
+                cached_descs[i] = decode_face_vectors(rec["faces"])
+            else:
+                need_extract.append((i, files[i]["path"]))
 
-        if need_extract:
+        if need_extract and not stopped():
+            batch_writes = []
             with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
                 for i, descs, err in pool.map(extract_one, need_extract):
                     if err:
                         result.append([i, err])
-                    else:
+                    elif descs is not None:
                         cached_descs[i] = descs
-                        store.upsert(files[i]["path"], stats_map[i], kind="photo", faces=encode_face_vectors(descs))
+                        batch_writes.append((files[i]["path"], stats_map[i], "photo", {"faces": encode_face_vectors(descs)}))
+            if batch_writes:
+                store.upsert_batch(batch_writes)
 
     groups = []  # list of [centroid, count, [file_indices]]
     for i in sorted(cached_descs):
@@ -306,14 +318,23 @@ def _hex_hue_bucket(hex_color):
     return "purple"
 
 
-def _load_cached_palettes():
+def _load_cached_palettes_for_keys(keys):
+    if not keys:
+        return {}
     try:
         db_path = Path(os.environ.get("LOCALAPPDATA", "")) / "Moment" / "palette-v1.sqlite"
         if not db_path.exists():
             return {}
         db = sqlite3.connect(db_path, timeout=1)
         try:
-            return {row[0]: json.loads(row[1]) for row in db.execute("SELECT id, palette FROM colors")}
+            out = {}
+            uniq = list(dict.fromkeys(keys))
+            for start in range(0, len(uniq), 400):
+                chunk = uniq[start:start + 400]
+                placeholders = ",".join("?" for _ in chunk)
+                for row in db.execute(f"SELECT id, palette FROM colors WHERE id IN ({placeholders})", chunk):
+                    out[row[0]] = json.loads(row[1])
+            return out
         finally:
             db.close()
     except Exception:
@@ -332,7 +353,16 @@ def local_search(query, files, feature_db=None, doc_db=None):
     want_hd = any(w in q for w in ("4k", "高清", "超清", "大图", "hd", "uhd"))
     year_match = re.search(r"(20\d{2})", q)
     month_match = re.search(r"(\d{1,2})\s*月", q)
-    palettes = _load_cached_palettes() if wanted_colors else {}
+    palettes = {}
+    if wanted_colors:
+        photo_keys = []
+        for f in files:
+            if (f.get("kind") or "").lower() == "photo" and f.get("path"):
+                try:
+                    photo_keys.append(hashlib.sha256(os.fsencode(str(Path(f["path"]).resolve()))).hexdigest())
+                except OSError:
+                    pass
+        palettes = _load_cached_palettes_for_keys(photo_keys)
 
     # 1) Incremental SQLite FTS5 full-text search across documents
     fts_hits = {}

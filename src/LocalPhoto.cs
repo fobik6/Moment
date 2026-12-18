@@ -12,10 +12,6 @@ using System.Windows.Media.Imaging;
 namespace Moment {
  internal static class LocalPhoto {
   static readonly HashSet<string> NativeExts=new HashSet<string>(StringComparer.OrdinalIgnoreCase){".jpg",".jpeg",".png",".bmp",".gif",".tif",".tiff",".jfif",".wdp",".hdp"};
-  static readonly object DaemonLock=new object();
-  static Process daemon;
-  static Timer idleTimer;
-  static bool exitHooked;
 
   static string Python(){
    foreach(string folder in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
@@ -40,31 +36,8 @@ namespace Moment {
     RedirectStandardInput=file==null||operation=="serve",RedirectStandardOutput=true};
   }
 
-  static void StopDaemonLocked(){
-   try{if(idleTimer!=null){idleTimer.Dispose();idleTimer=null;}}catch{}
-   if(daemon!=null){
-    try{if(!daemon.HasExited)daemon.Kill();}catch{}
-    try{daemon.Dispose();}catch{}
-    daemon=null;
-   }
-  }
-
   internal static void Shutdown(){
-   lock(DaemonLock)StopDaemonLocked();
-  }
-
-  static void ResetIdleTimerLocked(){
-   if(idleTimer==null)idleTimer=new Timer(_=>{lock(DaemonLock)StopDaemonLocked();},null,120000,Timeout.Infinite);
-   else idleTimer.Change(120000,Timeout.Infinite);
-  }
-
-  static Process EnsureDaemonLocked(){
-   if(!exitHooked){exitHooked=true;AppDomain.CurrentDomain.ProcessExit+=(s,e)=>Shutdown();}
-   if(daemon!=null&&!daemon.HasExited){ResetIdleTimerLocked();return daemon;}
-   StopDaemonLocked();
-   daemon=Process.Start(Worker("serve"));
-   ResetIdleTimerLocked();
-   return daemon;
+   BackendService.Shutdown();
   }
 
   static byte[] ReadExact(Stream stream,int count){
@@ -78,54 +51,61 @@ namespace Moment {
    return buffer;
   }
 
-  static byte[] CallDaemon(string op,string path,byte[] payload,Action<int,int> onProgress,CancellationToken token){
-   lock(DaemonLock){
-    token.ThrowIfCancellationRequested();
-    Process p=EnsureDaemonLocked();
-    using(var reg=token.Register(()=>{try{if(!p.HasExited)p.Kill();}catch{}})){
-     try{
-      var headerJson=new JavaScriptSerializer().Serialize(new{op,path,payload_len=payload==null?0:payload.Length});
-      var headerBytes=Encoding.UTF8.GetBytes(headerJson);
-      var stdin=p.StandardInput.BaseStream;
-      var stdout=p.StandardOutput.BaseStream;
-      var lenPrefix=BitConverter.GetBytes(headerBytes.Length);
-      stdin.Write(lenPrefix,0,4);
-      stdin.Write(headerBytes,0,headerBytes.Length);
-      if(payload!=null&&payload.Length>0)stdin.Write(payload,0,payload.Length);
-      stdin.Flush();
-      while(true){
-       var frameHdr=ReadExact(stdout,5);
-       byte status=frameHdr[0];
-       int bodyLen=BitConverter.ToInt32(frameHdr,1);
-       var body=bodyLen>0?ReadExact(stdout,bodyLen):new byte[0];
-       if(status==2){
-        if(onProgress!=null){
-         try{
-          var dict=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(body));
-          onProgress(Convert.ToInt32(dict["done"]),Convert.ToInt32(dict["total"]));
-         }catch{}
-        }
-        continue;
+  // Short-lived binary-framed RPC used only when live tile-by-tile progress streaming is requested.
+  static byte[] RunEphemeralFramed(string op,byte[] payload,Action<int,int> onProgress,CancellationToken token){
+   token.ThrowIfCancellationRequested();
+   using(var p=Process.Start(Worker("serve")))
+   using(var reg=token.Register(()=>{try{if(!p.HasExited)p.Kill();}catch{}})){
+    try{
+     var headerJson=new JavaScriptSerializer().Serialize(new{op,path=(string)null,payload_len=payload==null?0:payload.Length});
+     var headerBytes=Encoding.UTF8.GetBytes(headerJson);
+     var stdin=p.StandardInput.BaseStream;
+     var stdout=p.StandardOutput.BaseStream;
+     var lenPrefix=BitConverter.GetBytes(headerBytes.Length);
+     stdin.Write(lenPrefix,0,4);
+     stdin.Write(headerBytes,0,headerBytes.Length);
+     if(payload!=null&&payload.Length>0)stdin.Write(payload,0,payload.Length);
+     stdin.Flush();
+     while(true){
+      var frameHdr=ReadExact(stdout,5);
+      byte status=frameHdr[0];
+      int bodyLen=BitConverter.ToInt32(frameHdr,1);
+      var body=bodyLen>0?ReadExact(stdout,bodyLen):new byte[0];
+      if(status==2){
+       if(onProgress!=null){
+        try{
+         var dict=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(body));
+         onProgress(Convert.ToInt32(dict["done"]),Convert.ToInt32(dict["total"]));
+        }catch{}
        }
-       ResetIdleTimerLocked();
-       if(status==0)return body;
-       throw new InvalidDataException(Encoding.UTF8.GetString(body));
+       continue;
       }
-     }catch{
-      StopDaemonLocked();
-      token.ThrowIfCancellationRequested();
-      throw;
+      try{
+       var quitHdr=Encoding.UTF8.GetBytes("{\"op\":\"quit\",\"payload_len\":0}");
+       stdin.Write(BitConverter.GetBytes(quitHdr.Length),0,4);
+       stdin.Write(quitHdr,0,quitHdr.Length);
+       stdin.Flush();
+       if(!p.WaitForExit(1500))p.Kill();
+      }catch{try{if(!p.HasExited)p.Kill();}catch{}}
+      if(status==0)return body;
+      throw new InvalidDataException(Encoding.UTF8.GetString(body));
      }
+    }catch{
+     try{if(!p.HasExited)p.Kill();}catch{}
+     token.ThrowIfCancellationRequested();
+     throw;
     }
    }
   }
 
   internal static List<string> Colors(string path){
    try{
-    var bytes=CallDaemon("palette",path,null,null,CancellationToken.None);
-    var line=Encoding.UTF8.GetString(bytes).Trim();
+    var bytes=BackendService.PostJson("/photo/palette",new{path},30000);
+    var dict=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(bytes));
+    var arr=dict["colors"] as System.Collections.IEnumerable;
+    if(arr==null)return null;
     var colors=new List<string>();
-    if(line.Length>0)foreach(var value in line.Split(','))colors.Add(PhotoColorCard.Normalize(value));
+    foreach(var v in arr)colors.Add(PhotoColorCard.Normalize(Convert.ToString(v)));
     return colors.Count<=5?colors:null;
    }catch{
     try{
@@ -198,7 +178,7 @@ namespace Moment {
 
   static BitmapSource ReadPython(string path){
    try{
-    return DecodeRawBgra(CallDaemon("decode",path,null,null,CancellationToken.None));
+    return DecodeRawBgra(BackendService.PostJson("/photo/decode",new{path},60000));
    }catch{
     var start=Worker("decode",path);
     using(var process=Process.Start(start))
@@ -218,7 +198,15 @@ namespace Moment {
    byte[] pngBytes;
    using(var input=new MemoryStream()){PhotoAdjustments.Encode(source,input);pngBytes=input.ToArray();}
    try{
-    var outBytes=CallDaemon(upscale?"upscale":"enhance",null,pngBytes,onProgress,token);
+    byte[] outBytes;
+    if(upscale&&onProgress!=null){
+     outBytes=RunEphemeralFramed("upscale",pngBytes,onProgress,token);
+    }else{
+     System.Net.HttpWebRequest active=null;
+     using(var reg=token.Register(()=>{try{if(active!=null)active.Abort();}catch{}})){
+      outBytes=BackendService.Request("POST",upscale?"/photo/upscale":"/photo/enhance",pngBytes,"image/png",180000,req=>{active=req;if(token.IsCancellationRequested)req.Abort();});
+     }
+    }
     using(var output=new MemoryStream(outBytes))return PhotoAdjustments.Decode(output);
    }catch(OperationCanceledException){throw;}
    catch{
