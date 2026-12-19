@@ -22,6 +22,31 @@
 
 **映集（Moment）** 是一款面向个人创作者与普通用户的 Windows 本地数字资产管理桌面应用，采用 **TypeScript 零打包液态玻璃前端（WebView2 轻量宿主） + Python 本地回环微服务 + SQLite 原生媒体库** 架构，将照片、视频、音乐、文档与云空间统一收纳于流畅的无边框一体化界面中。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <strong>无边框液态玻璃 · 画廊主页</strong><br/><br/>
+      <img src="docs/screenshots/gallery-dark.png" alt="无边框液态玻璃画廊主页" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>音乐频道 · 3D 黑胶舞台</strong><br/><br/>
+      <img src="docs/screenshots/music.png" alt="音乐频道 3D 黑胶舞台" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>云空间 · 极简多云盘中心</strong><br/><br/>
+      <img src="docs/screenshots/cloud.png" alt="云空间极简多云盘中心" width="100%" />
+    </td>
+    <td width="50%" align="center">
+      <strong>浅色模式 · 材质与主题设置</strong><br/><br/>
+      <img src="docs/screenshots/settings-light.png" alt="浅色模式设置界面" width="100%" />
+    </td>
+  </tr>
+</table>
+
 ## 核心特性
 
 ### 01　无边框一体化液态玻璃界面
