@@ -38,11 +38,21 @@ export interface AmbianceResponse { local_date: string; region?: string; season?
 export interface Festival { custom_summary?: string; next_date?: string | null; custom_label?: string | null; custom_ritual?: string | null; effect?: string | null; custom_effect?: string | null; palette?: string[] | null; next_id?: string | null;  id?: string | null; name?: string | null; active?: boolean; preheat?: boolean; greeting?: string | null; next_name?: string | null; days_until?: number | null }
 export interface LyricsResponse { source_label?: string; source?: string; rawLrc?: string; lrc?: string;  raw_lrc?: string; lines?: { time?: number; text?: string; time_sec?: number; t?: number; line?: string }[] }
 
+export interface CloudOAuthTemplate {
+  authorizeUrl?: string; tokenUrl?: string; davUrl?: string; scope?: string
+  authorize_url?: string; token_url?: string; dav_url?: string
+  clientId?: string; client_id?: string
+}
 export interface CloudProvider {
   id: string; name: string; color: string; icon: string; desc: string
   connected: boolean; account: string; mode: string; auth_mode: string; sync_dir: string
   webdav_url: string; file_count: number; used_bytes: number; total_bytes: number
-  oauth_available: boolean; last_sync: string; paused: boolean
+  oauth_available: boolean; oauth_configured?: boolean; oauthConfigured?: boolean
+  oauth_template?: CloudOAuthTemplate; oauthTemplate?: CloudOAuthTemplate
+  default_sync_dir?: string; defaultSyncDir?: string
+  officialUrl?: string; official_url?: string
+  consoleUrl?: string; console_url?: string
+  last_sync: string; paused: boolean
   nickname: string; avatar: string; remote: boolean; experimental?: boolean
 }
 export interface CloudOAuthState {
@@ -103,6 +113,8 @@ export interface MomentAPI {
   musicLyricsSave(root: string, id: Id, rawLrc: string): Promise<LyricsResponse>
   cloudProviders(root: string): Promise<CloudProvidersResponse>
   cloudOAuth(root: string, provider: string): Promise<{ ok?: boolean; url?: string; error?: string }>
+  cloudOAuthConfig?(payload: Record<string, unknown>): Promise<{ ok?: boolean; error?: string }>
+  cloudOpenOfficial(provider: string, target?: "official" | "console"): Promise<{ ok?: boolean; url?: string; error?: string }>
   cloudFiles(root: string, provider: string): Promise<ListResponse<FileEntry, "files">>
   cloudTransfersList(root: string): Promise<ListResponse<Transfer, "tasks" | "transfers">>
   cloudConnect(payload: Record<string, unknown>): Promise<unknown>

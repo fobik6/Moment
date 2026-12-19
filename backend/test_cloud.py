@@ -1,5 +1,6 @@
 ﻿import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -27,6 +28,42 @@ class CloudTest(unittest.TestCase):
             action, dict(root=str(self.root), provider_id="webdav", **kw)
         )
 
+    def test_provider_urls(self):
+        providers = self.api("providers")["providers"]
+        self.assertEqual(len(providers), len(hub.CATALOG))
+        for provider in providers:
+            self.assertTrue(provider["officialUrl"].startswith("https://"))
+
+    @patch("webbrowser.open")
+    def test_open_official(self, browser):
+        from local_server import MomentLocalServer
+
+        with patch("local_server.TaskQueue"), patch("local_server._setup_logger"):
+            server = MomentLocalServer(token="test")
+        threading.Thread(target=server.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(server.httpd.server_close)
+        self.addCleanup(server.httpd.shutdown)
+
+        def post(**payload):
+            return requests.post(
+                f"http://127.0.0.1:{server.port}/cloud/open-official",
+                headers={"X-Moment-Token": "test"}, json=payload, timeout=5,
+            )
+
+        url = "https://pan.baidu.com/"
+        response = post(provider="baidu", url="https://example.org/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), dict(ok=True, provider="baidu", url=url))
+        browser.assert_called_once_with(url, new=2)
+        browser.reset_mock()
+        self.assertEqual(post(provider="baidu", target="console").status_code, 200)
+        browser.assert_called_once_with("https://pan.baidu.com/union/", new=2)
+        browser.reset_mock()
+        self.assertEqual(post(provider="unknown").status_code, 400)
+        self.assertEqual(post(provider="webdav", target="console").status_code, 400)
+        self.assertEqual(post(provider="baidu", target="https://example.org/").status_code, 400)
+        browser.assert_not_called()
+
     def test_invalid(self):
         for payload in [
             {},
@@ -41,6 +78,36 @@ class CloudTest(unittest.TestCase):
             self.api("network", mode="manual", url="http://a:b@localhost:8900")
         self.api("network", mode="direct")
         self.assertEqual(self.api("providers")["network"]["mode"], "direct")
+
+    @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
+    def test_oauth_config(self):
+        data = dict(provider="baidu")
+        with patch.dict(os.environ, MOMENT_BAIDU_CLIENT_ID=""):
+            self.assertFalse(hub.request("oauth/config/read", data)["oauthConfigured"])
+            result = hub.request("oauth/config", dict(data, clientId="sample-app",
+                                                      clientSecret="private-app-secret"))
+            self.assertEqual(result, hub.request("oauth/config/read", data))
+            self.assertTrue(result["hasClientSecret"])
+            self.assertNotIn("private-app-secret", str(result))
+            raw = (auth.home(auth.APP_ROOT) / "baidu.dpapi").read_bytes()
+            self.assertNotIn(b"private-app-secret", raw)
+            self.assertEqual(auth.profile("baidu")["client_secret"], "private-app-secret")
+            item = next(x for x in self.api("providers")["providers"] if x["id"] == "baidu")
+            self.assertTrue(item["oauthConfigured"])
+            self.assertTrue(Path(item["defaultSyncDir"]).is_absolute())
+            self.assertEqual(item["oauthTemplate"]["authorizeUrl"], result["authorizeUrl"])
+            with patch.object(auth.webbrowser, "open", return_value=False) as browser:
+                self.assertTrue(hub.request("oauth/start", dict(data, root=str(self.root)))["ok"])
+                for _ in range(100):
+                    if browser.called:
+                        break
+                    time.sleep(0.01)
+                self.assertIn("client_id=sample-app", browser.call_args.args[0])
+            cleared = hub.request("oauth/config", dict(data, clear=True))
+            self.assertFalse(cleared["oauthConfigured"])
+            self.assertFalse(cleared["hasClientSecret"])
+            with patch.dict(os.environ, MOMENT_BAIDU_CLIENT_ID="env-app"):
+                self.assertEqual(auth.profile("baidu")["client_id"], "env-app")
 
     def test_callback(self):
         cfg = dict(
@@ -218,3 +285,7 @@ class CloudTest(unittest.TestCase):
         self.assertEqual(
             (self.root.parent / "aliyun" / source.name).read_bytes(), b"test"
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

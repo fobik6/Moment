@@ -2,6 +2,7 @@ import type {
   CloudCacheState,
   CloudNetworkState,
   CloudOAuthState,
+  CloudOAuthTemplate,
   CloudProvider,
   CloudProvidersResponse,
   CloudTransfer,
@@ -51,6 +52,24 @@ type ProviderMeta = {
 };
 
 const PRIMARY_PROVIDER_IDS = new Set(["baidu", "aliyun", "pan123", "webdav"]);
+
+const DEFAULT_OAUTH_TEMPLATES: Record<string, { authorizeUrl: string; tokenUrl: string; scope: string; davUrl?: string }> = {
+  baidu: {
+    authorizeUrl: "https://openapi.baidu.com/oauth/2.0/authorize",
+    tokenUrl: "https://openapi.baidu.com/oauth/2.0/token",
+    scope: "basic,netdisk"
+  },
+  aliyun: {
+    authorizeUrl: "https://openapi.alipan.com/oauth/authorize",
+    tokenUrl: "https://openapi.alipan.com/oauth/access_token",
+    scope: "user:base,file:all:read,file:all:write"
+  },
+  pan123: {
+    authorizeUrl: "https://open-api.123pan.com/oauth/authorize",
+    tokenUrl: "https://open-api.123pan.com/api/v1/access_token",
+    scope: "all"
+  }
+};
 
 const DEFAULT_PROVIDERS: ProviderMeta[] = [
   {
@@ -139,6 +158,7 @@ const ui = {
   connectOpen: false,
   connectStep: 1 as 1 | 2,
   connectTab: "oauth" as "oauth" | "local_sync",
+  oauthConfigOpen: false,
   advancedOpen: false,
   advancedMethod: "webdav" as "webdav" | "token",
   step2Mode: "browser" as "browser" | "sync",
@@ -291,6 +311,8 @@ function applyProvidersPayload(res: CloudProvidersResponse) {
     const remote = byId.get(def.id) || {};
     const authMode = String(remote.auth_mode || "");
     const mode = String(remote.mode || (authMode === "local_sync" ? "local" : (remote.connected ? "browser" : "")));
+    const officialUrl = remote.officialUrl || remote.official_url || "";
+    const consoleUrl = remote.consoleUrl || remote.console_url || "";
     return {
       id: def.id,
       name: remote.name || def.name,
@@ -308,7 +330,14 @@ function applyProvidersPayload(res: CloudProvidersResponse) {
       file_count: Number(remote.file_count ?? remote.count ?? 0) || 0,
       used_bytes: Number(remote.used_bytes ?? remote.size ?? 0) || 0,
       total_bytes: Number(remote.total_bytes ?? 0) || 0,
-      oauth_available: Boolean(remote.oauth_available),
+      oauth_available: Boolean(remote.oauth_available ?? remote.oauthConfigured ?? remote.oauth_configured),
+      oauth_configured: Boolean(remote.oauthConfigured ?? remote.oauth_configured ?? remote.oauth_available),
+      oauth_template: remote.oauthTemplate || remote.oauth_template,
+      default_sync_dir: remote.defaultSyncDir || remote.default_sync_dir || "",
+      officialUrl,
+      official_url: officialUrl,
+      consoleUrl,
+      console_url: consoleUrl,
       last_sync: remote.last_sync || "",
       paused: Boolean(remote.paused),
       remote: remote.remote !== undefined ? Boolean(remote.remote) : (authMode === "webdav" || authMode === "token" || authMode === "oauth"),
@@ -377,6 +406,8 @@ function getProvider(id: string): CloudProvider {
     used_bytes: 0,
     total_bytes: 0,
     oauth_available: false,
+    oauth_configured: false,
+    default_sync_dir: "",
     last_sync: "",
     paused: false,
     remote: false,
@@ -697,6 +728,16 @@ function renderConnectFormHtml(provider: CloudProvider) {
   }
 
   const isWebdavPrimary = provider.id === "webdav";
+  const oauthConfigured = Boolean(provider.oauth_configured ?? provider.oauth_available);
+  const tpl: CloudOAuthTemplate = provider.oauth_template || provider.oauthTemplate || {};
+  const defTpl = DEFAULT_OAUTH_TEMPLATES[provider.id] || { authorizeUrl: "", tokenUrl: "", scope: "" };
+  const oauthAuthorizeUrl = tpl.authorizeUrl || tpl.authorize_url || defTpl.authorizeUrl || "";
+  const oauthTokenUrl = tpl.tokenUrl || tpl.token_url || defTpl.tokenUrl || "";
+  const oauthScope = tpl.scope || defTpl.scope || "";
+  const oauthDavUrl = tpl.davUrl || tpl.dav_url || defTpl.davUrl || provider.webdav_url || "";
+  const oauthClientId = tpl.clientId || tpl.client_id || "";
+  const consoleUrl = provider.consoleUrl || provider.console_url || "";
+  const defaultSyncDir = provider.default_sync_dir || provider.defaultSyncDir || (api.root ? `${api.root.replace(/[\\/]+$/, "")}\\cloud_sync\\${provider.id}` : "");
   const webdavFormHtml = `
     <div class="segmented-control cloud-mode-seg" role="tablist">
       <button class="segment-btn ${ui.advancedMethod === "webdav" ? "active" : ""}" data-adv-method="webdav" type="button">WebDAV 账号密码</button>
@@ -752,14 +793,19 @@ function renderConnectFormHtml(provider: CloudProvider) {
           <h3 class="cloud-section-title">连接 ${escHtml(provider.name)}</h3>
           <p class="cloud-section-sub">${isWebdavPrimary ? "填写 WebDAV 服务地址与应用密码即可接入；不收集浏览器 Cookie" : "支持系统浏览器官方授权、本地同步目录或 WebDAV 接入；不收集浏览器 Cookie"}</p>
         </div>
-        <button class="btn btn-icon" id="cloudConnectCloseBtn" type="button" aria-label="关闭">${ICONS.x(14)}</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <button class="btn" id="cloudOpenOfficialBtn" type="button">
+            ${CLOUD_ICONS.external(14)}<span>打开官网</span>
+          </button>
+          <button class="btn btn-icon" id="cloudConnectCloseBtn" type="button" aria-label="关闭">${ICONS.x(14)}</button>
+        </div>
       </div>
 
       ${isWebdavPrimary ? `
         <div class="cloud-oauth-box">
           ${webdavFormHtml}
         </div>
-      ` : (provider.oauth_available ? `
+      ` : (oauthConfigured ? `
         <div class="cloud-oauth-box">
           <div class="cloud-oauth-head">
             <div>
@@ -767,7 +813,7 @@ function renderConnectFormHtml(provider: CloudProvider) {
               <div class="cloud-oauth-sub">点击后将在系统默认浏览器中打开官方授权页，授权完成后自动返回映集。</div>
             </div>
             <button class="btn btn-primary" id="cloudOAuthBtn" type="button" ${ui.busyAction ? "disabled" : ""}>
-              ${CLOUD_ICONS.external(14)}<span>${oauthStatus === "pending" || oauthStatus === "waiting" ? "等待浏览器授权…" : "浏览器授权"}</span>
+              ${CLOUD_ICONS.external(14)}<span>${oauthStatus === "pending" || oauthStatus === "waiting" ? "等待浏览器授权…" : "打开系统浏览器授权连接"}</span>
             </button>
           </div>
           ${oauthActive && (oauthStatus === "pending" || oauthStatus === "waiting") ? `
@@ -778,8 +824,60 @@ function renderConnectFormHtml(provider: CloudProvider) {
           ` : ""}
         </div>
       ` : `
-        <div class="cloud-notice is-info" style="margin-top:0;margin-bottom:12px;">
-          当前网盘未配置官方浏览器 OAuth 凭据，可直接通过下方「本地同步文件夹」或「高级接入（WebDAV / Bearer Token）」使用。
+        <div class="cloud-oauth-box">
+          <details class="cloud-oauth-config-details" id="cloudOAuthConfigDetails" ${ui.oauthConfigOpen ? "open" : ""}>
+            <summary class="cloud-oauth-config-summary">
+              <div>
+                <div class="cloud-oauth-title">配置官方 OAuth 应用凭据</div>
+                <div class="cloud-oauth-sub">填写开放平台 Client ID 后即可启用系统浏览器官方授权，已为您预填官方端点</div>
+              </div>
+              <span class="cloud-exp-chevron">${CLOUD_ICONS.chevron(14)}</span>
+            </summary>
+            <div class="cloud-oauth-config-body">
+              <div class="cloud-form-grid">
+                <div class="cloud-form-row-2">
+                  <label class="cloud-field">
+                    <span>Client ID（必填）</span>
+                    <input type="text" id="cloudOAuthClientId" class="cloud-input" placeholder="开放平台应用 Client ID / App Key" value="${escHtml(oauthClientId)}" />
+                  </label>
+                  <label class="cloud-field">
+                    <span>Client Secret（可选）</span>
+                    <input type="password" id="cloudOAuthClientSecret" class="cloud-input" placeholder="若开放平台要求密钥则填写" />
+                  </label>
+                </div>
+                <div class="cloud-form-row-2">
+                  <label class="cloud-field">
+                    <span>Authorize URL</span>
+                    <input type="text" id="cloudOAuthAuthorizeUrl" class="cloud-input" placeholder="https://..." value="${escHtml(oauthAuthorizeUrl)}" />
+                  </label>
+                  <label class="cloud-field">
+                    <span>Token URL</span>
+                    <input type="text" id="cloudOAuthTokenUrl" class="cloud-input" placeholder="https://..." value="${escHtml(oauthTokenUrl)}" />
+                  </label>
+                </div>
+                <div class="cloud-form-row-2">
+                  <label class="cloud-field">
+                    <span>Scope（权限范围）</span>
+                    <input type="text" id="cloudOAuthScope" class="cloud-input" placeholder="例如：basic,netdisk" value="${escHtml(oauthScope)}" />
+                  </label>
+                  <label class="cloud-field">
+                    <span>DAV / API 端点（可选）</span>
+                    <input type="text" id="cloudOAuthDavUrl" class="cloud-input" placeholder="可选，留空使用默认端点" value="${escHtml(oauthDavUrl)}" />
+                  </label>
+                </div>
+              </div>
+              <div class="cloud-form-actions">
+                ${consoleUrl ? `
+                  <button class="btn" id="cloudOpenConsoleBtn" type="button" ${ui.busyAction ? "disabled" : ""}>
+                    ${CLOUD_ICONS.external(14)}<span>前往开放平台</span>
+                  </button>
+                ` : ""}
+                <button class="btn btn-primary" id="cloudOAuthConfigSaveBtn" type="button" ${ui.busyAction ? "disabled" : ""}>
+                  ${CLOUD_ICONS.key(14)}<span>${ui.busyAction ? "保存中…" : "保存并启用浏览器授权"}</span>
+                </button>
+              </div>
+            </div>
+          </details>
         </div>
       `)}
 
@@ -799,6 +897,7 @@ function renderConnectFormHtml(provider: CloudProvider) {
               <div class="cloud-input-row">
                 <input type="text" id="cloudSyncDirInput" class="cloud-input" placeholder="请选择已存在的本地同步目录" value="${escHtml(provider.sync_dir || "")}" />
                 <button class="btn" id="cloudPickDirBtn" type="button">${ICONS.folderOpen(14)}<span>选择目录</span></button>
+                ${defaultSyncDir ? `<button class="btn cloud-default-dir-btn" id="cloudUseDefaultDirBtn" type="button" data-default-dir="${escHtml(defaultSyncDir)}" title="${escHtml(defaultSyncDir)}">使用默认专用目录</button>` : ""}
               </div>
             </label>
           </div>
@@ -924,6 +1023,7 @@ function renderUploadPickerHtml(provider: CloudProvider) {
 
 function renderFilesSectionHtml(provider: CloudProvider) {
   if (!provider.connected) {
+    if (ui.connectOpen) return "";
     return `
       <section class="cloud-card cloud-empty-card">
         <div class="cloud-empty-badge" style="--cat-color:${escHtml(provider.color)};">${providerIconSvg(provider, 28)}</div>
@@ -1172,9 +1272,11 @@ function renderCloudView() {
               <button class="btn" id="cloudRefreshBtn" type="button">${CLOUD_ICONS.refresh(14)}<span>刷新</span></button>
               <button class="btn" id="cloudReauthBtn" type="button">${CLOUD_ICONS.key(14)}<span>重新授权</span></button>
               <button class="btn" id="cloudDisconnectBtn" type="button">${CLOUD_ICONS.unlink(14)}<span>断开</span></button>
+            ` : (ui.connectOpen ? `
+              <button class="btn" id="cloudCloseConnectHeaderBtn" type="button">${ICONS.x(14)}<span>收起连接面板</span></button>
             ` : `
               <button class="btn btn-primary" id="cloudOpenConnectBtn" type="button">${CLOUD_ICONS.link(14)}<span>连接云空间</span></button>
-            `}
+            `)}
           </div>
         </section>
 
@@ -1278,16 +1380,33 @@ function bindCloudEvents(active: CloudProvider) {
   $("cloudNetworkSaveBtn")?.addEventListener("click", () => submitNetwork(false));
   $("cloudNetworkTestBtn")?.addEventListener("click", () => submitNetwork(true));
 
+  const openOfficialSite = (provider: CloudProvider, target: "official" | "console" = "official", silentError = false) => {
+    const label = target === "console" ? "开放平台" : "官网";
+    api.cloudOpenOfficial(provider.id, target)
+      .then(() => {
+        toast(`已在浏览器中打开 ${provider.name} ${label}`);
+      })
+      .catch((err) => {
+        if (!silentError) {
+          toast(`打开${label}失败: ${(err as Error).message}`);
+        }
+      });
+  };
+
   const openConnect = () => {
     ui.connectOpen = true;
     ui.connectStep = 1;
     ui.advancedOpen = active.id === "webdav";
     ui.advancedMethod = "webdav";
     renderCloudView();
+    openOfficialSite(active, "official", true);
   };
   $("cloudOpenConnectBtn")?.addEventListener("click", openConnect);
   $("cloudEmptyConnectBtn")?.addEventListener("click", openConnect);
   $("cloudReauthBtn")?.addEventListener("click", openConnect);
+
+  $("cloudOpenOfficialBtn")?.addEventListener("click", () => openOfficialSite(active, "official", false));
+  $("cloudOpenConsoleBtn")?.addEventListener("click", () => openOfficialSite(active, "console", false));
 
   const closeConnect = () => {
     stopOAuthPolling();
@@ -1298,6 +1417,57 @@ function bindCloudEvents(active: CloudProvider) {
   $("cloudConnectCloseBtn")?.addEventListener("click", closeConnect);
   $("cloudConnectCloseBtn2")?.addEventListener("click", closeConnect);
   $("cloudConnectCancelBtn")?.addEventListener("click", closeConnect);
+  $("cloudCloseConnectHeaderBtn")?.addEventListener("click", closeConnect);
+
+  const oauthCfgDetails = $<HTMLDetailsElement>("cloudOAuthConfigDetails");
+  if (oauthCfgDetails) {
+    oauthCfgDetails.addEventListener("toggle", () => {
+      ui.oauthConfigOpen = oauthCfgDetails.open;
+    });
+  }
+
+  $("cloudOAuthConfigSaveBtn")?.addEventListener("click", async () => {
+    const clientId = ($<HTMLInputElement>("cloudOAuthClientId")?.value || "").trim();
+    const clientSecret = ($<HTMLInputElement>("cloudOAuthClientSecret")?.value || "").trim();
+    const authorizeUrl = ($<HTMLInputElement>("cloudOAuthAuthorizeUrl")?.value || "").trim();
+    const tokenUrl = ($<HTMLInputElement>("cloudOAuthTokenUrl")?.value || "").trim();
+    const scope = ($<HTMLInputElement>("cloudOAuthScope")?.value || "").trim();
+    const davUrl = ($<HTMLInputElement>("cloudOAuthDavUrl")?.value || "").trim();
+    if (!clientId) {
+      toast("请填写 Client ID");
+      return;
+    }
+    ui.busyAction = true;
+    renderCloudView();
+    try {
+      const payload = {
+        provider: active.id,
+        provider_id: active.id,
+        clientId,
+        clientSecret,
+        authorizeUrl,
+        tokenUrl,
+        davUrl,
+        scope
+      };
+      if (api.cloudOAuthConfig) {
+        await api.cloudOAuthConfig(payload);
+      } else {
+        await api.post("/cloud/oauth/config", Object.assign({ root: api.root }, payload));
+      }
+      ui.oauthConfigOpen = false;
+      toast("已保存 OAuth 凭据，现在可以打开浏览器授权连接");
+      await refreshProvidersAndFiles(false);
+      const updated = getProvider(active.id);
+      updated.oauth_configured = true;
+      updated.oauth_available = true;
+    } catch (err) {
+      toast("保存 OAuth 凭据失败: " + (err as Error).message);
+    } finally {
+      ui.busyAction = false;
+      renderCloudView();
+    }
+  });
 
   const advDetails = $<HTMLDetailsElement>("cloudAdvancedDetails");
   if (advDetails) {
@@ -1315,7 +1485,7 @@ function bindCloudEvents(active: CloudProvider) {
   });
 
   $("cloudOAuthBtn")?.addEventListener("click", async () => {
-    if (!active.oauth_available) return;
+    if (!active.oauth_available && !active.oauth_configured) return;
     ui.busyAction = true;
     renderCloudView();
     try {
@@ -1340,6 +1510,16 @@ function bindCloudEvents(active: CloudProvider) {
     if (dir) {
       const input = $<HTMLInputElement>("cloudSyncDirInput");
       if (input) input.value = dir;
+    }
+  });
+
+  $("cloudUseDefaultDirBtn")?.addEventListener("click", () => {
+    const btn = $("cloudUseDefaultDirBtn");
+    const defaultDir = btn?.dataset.defaultDir || "";
+    const input = $<HTMLInputElement>("cloudSyncDirInput");
+    if (input && defaultDir) {
+      input.value = defaultDir;
+      toast("已填入默认专用目录");
     }
   });
 

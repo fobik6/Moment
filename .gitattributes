@@ -1,0 +1,2 @@
+# TypeScript compiled outputs — exclude from GitHub Linguist language statistics and PR diffs
+web/js/modules/*.js linguist-generated=true

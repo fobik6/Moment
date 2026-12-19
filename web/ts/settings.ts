@@ -11,6 +11,7 @@ import {
 } from "./theme.js";
 import { switchView } from "./navigation.js";
 import { openAudioStudio } from "./music.js";
+import { renderMomentLogo } from "./logo.js";
 
 // Apple iPadOS / macOS iOS 26/27 Liquid-Glass Split-Pane Categorized Settings
 export async function loadSettingsView() {
@@ -487,7 +488,7 @@ export async function loadSettingsView() {
         <div class="ios-group-title">关于映集</div>
         <div class="ios-card">
           <div class="ios-about-head">
-            <img src="/assets/logo.png" width="48" height="48" alt="" style="border-radius:12px;" />
+            ${renderMomentLogo("md")}
             <div class="ios-row-info">
               <span class="ios-row-title" style="font-size:16px;font-weight:600;">映集 Moment</span>
               <span class="ios-row-sub">Liquid Glass 私人影像与创作空间 · 本地隐私优先</span>

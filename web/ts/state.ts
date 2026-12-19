@@ -192,7 +192,7 @@ export const VIEW_TITLES = {
   favorite: "收藏",
   music: "音乐频道",
   ai: "智能分析与健康中心",
-  cloud: "网盘",
+  cloud: "云空间",
   trash: "最近删除",
   settings: "设置"
 };

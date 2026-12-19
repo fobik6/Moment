@@ -7347,6 +7347,40 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item[data-view="document"]:not(
   flex-wrap: wrap;
 }
 
+.cloud-oauth-config-details {
+  width: 100%;
+}
+
+.cloud-oauth-config-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.cloud-oauth-config-summary::-webkit-details-marker {
+  display: none;
+}
+
+.cloud-oauth-config-details[open] .cloud-exp-chevron {
+  transform: rotate(180deg);
+}
+
+.cloud-oauth-config-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.cloud-default-dir-btn {
+  white-space: nowrap;
+  font-size: 12px;
+  opacity: 0.9;
+}
+
 .cloud-oauth-title,
 .cloud-local-title {
   font-size: 14px;
@@ -8383,5 +8417,699 @@ html[data-mode="light"] .floating-lyrics-text {
   .imm-lyrics-viewport {
     height: 44vh;
     padding: 60px 12px 90px;
+  }
+}
+
+/* ============================================================
+   Global Liquid-Glass Custom Select Enhancer
+   ============================================================ */
+
+select.glass-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.glass-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  min-width: 104px;
+  max-width: 100%;
+  padding: 0 10px 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  outline: none;
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: var(--specular-top), 0 4px 12px -4px rgba(0, 0, 0, 0.22);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.14s ease;
+}
+
+.glass-select-trigger:hover:not(:disabled) {
+  border-color: var(--accent-border, var(--border-strong));
+  background: var(--card-hover);
+}
+
+.glass-select-trigger:focus-visible,
+.glass-select-trigger.is-open {
+  border-color: var(--accent);
+  background: var(--card-hover);
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--specular-top);
+}
+
+.glass-select-trigger.is-disabled,
+.glass-select-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.glass-select-label {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.glass-select-chevron-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease;
+}
+
+.glass-select-trigger:hover .glass-select-chevron-wrap,
+.glass-select-trigger.is-open .glass-select-chevron-wrap {
+  color: var(--accent-text, var(--accent));
+}
+
+.glass-select-trigger.is-open .glass-select-chevron-wrap {
+  transform: rotate(180deg);
+}
+
+/* Context-aware layout variants */
+.field .glass-select-trigger,
+.mt-field .glass-select-trigger,
+.amt-field .glass-select-trigger {
+  width: 100%;
+}
+
+.glass-select-trigger.glass-select--doc-batch-select {
+  height: 30px;
+  font-size: 12px;
+  padding: 0 8px 0 10px;
+}
+
+.glass-select-trigger.glass-select--cloud-route-select {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 4px 6px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.glass-select-trigger.glass-select--cloud-route-select:hover:not(:disabled),
+.glass-select-trigger.glass-select--cloud-route-select.is-open {
+  border-color: transparent;
+  background: var(--segment-bg);
+  box-shadow: none;
+}
+
+/* Floating Portal Dropdown Menu */
+.glass-select-menu {
+  position: fixed;
+  z-index: 10050;
+  max-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: rgba(16, 23, 38, 0.84);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow:
+    0 20px 48px -12px rgba(0, 0, 0, 0.56),
+    0 6px 18px -4px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+  transform-origin: top center;
+  transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-select-menu.is-above {
+  transform: translateY(4px) scale(0.97);
+  transform-origin: bottom center;
+}
+
+.glass-select-menu.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.glass-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.glass-select-option + .glass-select-option {
+  margin-top: 2px;
+}
+
+.glass-select-option:hover:not(:disabled),
+.glass-select-option.is-highlighted:not(:disabled) {
+  background: var(--segment-active);
+}
+
+.glass-select-option.is-selected {
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+}
+
+.glass-select-option.is-selected:hover:not(:disabled),
+.glass-select-option.is-selected.is-highlighted:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.glass-select-option:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.glass-select-option-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.glass-select-check-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--accent-text, var(--accent));
+}
+
+/* Light Mode Overrides */
+html[data-mode="light"] .glass-select-trigger {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
+}
+
+html[data-mode="light"] .glass-select-trigger:hover:not(:disabled),
+html[data-mode="light"] .glass-select-trigger.is-open {
+  background: rgba(255, 255, 255, 0.94);
+}
+
+html[data-mode="light"] .glass-select-trigger.glass-select--cloud-route-select {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+html[data-mode="light"] .glass-select-trigger.glass-select--cloud-route-select:hover:not(:disabled),
+html[data-mode="light"] .glass-select-trigger.glass-select--cloud-route-select.is-open {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+html[data-mode="light"] .glass-select-menu {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow:
+    0 18px 42px -10px rgba(15, 23, 42, 0.18),
+    0 4px 14px -4px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+html[data-mode="light"] .glass-select-option:hover:not(:disabled),
+html[data-mode="light"] .glass-select-option.is-highlighted:not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+html[data-mode="light"] .glass-select-option.is-selected {
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+}
+
+/* ===== Moment Liquid-Glass Animated Logo ===== */
+.moment-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 26%;
+  cursor: pointer;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), filter 0.34s ease;
+}
+
+.moment-logo-orbit {
+  position: absolute;
+  inset: -3px;
+  border-radius: 28%;
+  padding: 2px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(56, 189, 248, 0.95) 0deg,
+    rgba(139, 92, 246, 0.9) 95deg,
+    rgba(255, 255, 255, 0.12) 170deg,
+    rgba(56, 189, 248, 0.08) 265deg,
+    rgba(56, 189, 248, 0.95) 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: momentLogoOrbitSpin 3.6s linear infinite;
+}
+
+.moment-logo-svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 24%;
+  filter: drop-shadow(0 4px 14px rgba(59, 130, 246, 0.38));
+  transition: filter 0.34s ease;
+}
+
+.moment-logo-glow {
+  position: absolute;
+  inset: -6px;
+  border-radius: 30%;
+  background: radial-gradient(circle at 30% 25%, rgba(56, 189, 248, 0.58), rgba(139, 92, 246, 0.42) 58%, transparent 78%);
+  filter: blur(9px);
+  opacity: 0.65;
+  pointer-events: none;
+  animation: momentLogoBreathe 3.2s ease-in-out infinite;
+}
+
+.moment-logo-sweep {
+  animation: momentLogoSweep 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.moment-logo-frame-back,
+.moment-logo-frame-front,
+.moment-logo-arc,
+.moment-logo-core,
+.moment-logo-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+
+.moment-logo-frame-back {
+  animation: momentLogoFloatBack 4.2s ease-in-out infinite;
+}
+
+.moment-logo-arc {
+  animation: momentLogoArcSpin 5.2s linear infinite;
+}
+
+.moment-logo-core {
+  animation: momentLogoCorePulse 2.8s ease-in-out infinite;
+}
+
+.moment-logo-spark {
+  animation: momentLogoSparkTwinkle 2.2s ease-in-out infinite;
+}
+
+.moment-logo:hover {
+  transform: translateY(-1.5px) scale(1.08);
+}
+
+.moment-logo:hover .moment-logo-svg {
+  filter: drop-shadow(0 6px 20px rgba(99, 102, 241, 0.58));
+}
+
+.moment-logo:hover .moment-logo-orbit {
+  animation-duration: 1.4s;
+}
+
+.moment-logo:hover .moment-logo-frame-front {
+  transform: rotate(5deg) scale(1.04);
+}
+
+.moment-logo.is-pulsing::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 26%;
+  border: 2.5px solid rgba(125, 211, 252, 0.95);
+  pointer-events: none;
+  animation: momentLogoRipple 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes momentLogoOrbitSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes momentLogoArcSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes momentLogoBreathe {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes momentLogoSweep {
+  0%, 12% {
+    transform: translateX(-28px) skewX(-22deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.95;
+  }
+  60% {
+    transform: translateX(118px) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(118px) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes momentLogoFloatBack {
+  0%, 100% {
+    transform: rotate(-14deg) scale(0.98);
+  }
+  50% {
+    transform: rotate(-4deg) scale(1.03);
+  }
+}
+
+@keyframes momentLogoCorePulse {
+  0%, 100% {
+    transform: scale(0.93);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes momentLogoSparkTwinkle {
+  0%, 100% {
+    opacity: 0.48;
+    transform: scale(0.78) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.28) rotate(90deg);
+  }
+}
+
+@keyframes momentLogoRipple {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-logo-orbit,
+  .moment-logo-glow,
+  .moment-logo-sweep,
+  .moment-logo-frame-back,
+  .moment-logo-arc,
+  .moment-logo-core,
+  .moment-logo-spark {
+    animation: none !important;
+  }
+}
+
+/* ===== Boot Splash: White Seed Dot -> Full Animated Logo Morph ===== */
+.boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.14), transparent 46%),
+              radial-gradient(circle at 80% 82%, rgba(139, 92, 246, 0.14), transparent 46%),
+              var(--bg, #0d111a);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  transition: opacity 0.44s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-mode="light"] .boot-splash {
+  background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.12), transparent 46%),
+              radial-gradient(circle at 80% 82%, rgba(139, 92, 246, 0.12), transparent 46%),
+              #f7f9fc;
+}
+
+.boot-splash.is-done {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.boot-splash-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.boot-logo-morph {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.boot-orbit-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(56, 189, 248, 0.42);
+  opacity: calc(var(--boot-p, 0) * 1.15);
+  transform: scale(calc(0.55 + var(--boot-p, 0) * 0.45));
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: momentLogoOrbitSpin 10s linear infinite;
+}
+
+.boot-orbit-ring::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 12px 3px rgba(56, 189, 248, 0.85);
+}
+
+/* Initial pure white seed dot */
+.boot-seed-dot {
+  position: absolute;
+  z-index: 3;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 18px 6px rgba(255, 255, 255, 0.85), 0 0 34px 12px rgba(56, 189, 248, 0.55);
+  transform: scale(calc(1 + var(--boot-p, 0) * 0.6));
+  opacity: 1;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease;
+  animation: bootSeedPulse 1.4s ease-in-out infinite;
+}
+
+.boot-splash.stage-complete .boot-seed-dot {
+  opacity: 0;
+  transform: scale(0.25);
+}
+
+/* Expanding squircle logo shell */
+.boot-logo-shell {
+  position: relative;
+  z-index: 2;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(0.16);
+  filter: drop-shadow(0 10px 26px rgba(59, 130, 246, 0.38));
+  transition:
+    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.42s ease,
+    border-radius 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.boot-splash.stage-base .boot-logo-shell {
+  opacity: 1;
+  border-radius: 24px;
+  transform: scale(calc(0.68 + var(--boot-p, 0) * 0.32));
+}
+
+.boot-logo-svg {
+  display: block;
+  width: 96px;
+  height: 96px;
+}
+
+.boot-frame-back,
+.boot-frame-front,
+.boot-arc,
+.boot-core,
+.boot-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+}
+
+.boot-frame-back {
+  transform: scale(0.3) rotate(0deg);
+}
+
+.boot-frame-front {
+  transform: scale(0.35);
+}
+
+.boot-arc {
+  transform: scale(0.3);
+}
+
+.boot-core {
+  transform: scale(0.2);
+}
+
+.boot-spark {
+  transform: scale(0) rotate(-45deg);
+}
+
+.boot-splash.stage-frames .boot-frame-back {
+  opacity: 1;
+  transform: scale(1) rotate(-10deg);
+}
+
+.boot-splash.stage-frames .boot-frame-front {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.boot-splash.stage-frames .boot-arc {
+  opacity: 1;
+  transform: scale(1);
+  animation: momentLogoArcSpin 4.6s linear infinite;
+}
+
+.boot-splash.stage-complete .boot-core {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.boot-splash.stage-complete .boot-spark {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+  animation: momentLogoSparkTwinkle 2s ease-in-out infinite;
+}
+
+.boot-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text, #eef2ff);
+}
+
+.boot-sub {
+  font-size: 12.5px;
+  color: var(--text-muted, #94a3b8);
+  letter-spacing: 0.08em;
+}
+
+.boot-progress-track {
+  width: 240px;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+}
+
+.boot-progress-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #6366f1, #a855f7);
+  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.boot-status {
+  font-size: 12px;
+  color: var(--text-muted, #94a3b8);
+  margin-top: 2px;
+}
+
+@keyframes bootSeedPulse {
+  0%, 100% {
+    box-shadow: 0 0 14px 4px rgba(255, 255, 255, 0.8), 0 0 28px 10px rgba(56, 189, 248, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 22px 8px rgba(255, 255, 255, 0.98), 0 0 42px 16px rgba(99, 102, 241, 0.68);
   }
 }

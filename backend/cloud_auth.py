@@ -43,15 +43,83 @@ def endpoint(url):
     return url
 
 
-def profile(pid):
+TEMPLATES = {
+    "baidu": dict(authorizeUrl="https://openapi.baidu.com/oauth/2.0/authorize",
+                  tokenUrl="https://openapi.baidu.com/oauth/2.0/token",
+                  scope="basic,netdisk", docsHint="百度网盘开放平台 https://pan.baidu.com/union/"),
+    "aliyun": dict(authorizeUrl="https://openapi.alipan.com/oauth/authorize",
+                   tokenUrl="https://openapi.alipan.com/oauth/access_token",
+                   scope="user:base,file:all:read,file:all:write",
+                   docsHint="阿里云盘开放平台 https://www.alipan.com/developer"),
+    "pan123": dict(authorizeUrl="https://open-api.123pan.com/api/v1/oauth2/user/authorize",
+                   tokenUrl="https://open-api.123pan.com/api/v1/oauth2/access_token",
+                   scope="", docsHint="123 云盘开放平台 https://www.123pan.com/developer"),
+}
+APP_ROOT = "Moment OAuth applications"
+FIELDS = dict(client_id="clientId", client_secret="clientSecret", authorize="authorizeUrl",
+              token="tokenUrl", dav="davUrl", scope="scope")
+
+
+def saved_app(pid):
+    path = home(APP_ROOT) / (pid + ".dpapi")
+    with LOCK:
+        return json.loads(protect(path.read_bytes(), False)) if path.exists() else {}
+
+
+def app_config(pid, data=None):
+    template = TEMPLATES.get(pid, {})
+    with LOCK:
+        if data is not None and data.get("clear") is True:
+            store(APP_ROOT, pid, None)
+        elif data is not None:
+            old = saved_app(pid)
+            values = {}
+            for key, public in FIELDS.items():
+                snake = key + "_url" if key in ("authorize", "token", "dav") else key
+                value = data.get(public, data.get(snake))
+                if value is None:
+                    continue
+                if not isinstance(value, str):
+                    raise ValueError("OAuth 配置必须为字符串")
+                value = value.strip()
+                if value and public.endswith("Url"):
+                    endpoint(value)
+                if value:
+                    values[key] = value
+            if not values.get("client_id"):
+                raise ValueError("请输入 Client ID")
+            if ("clientSecret" not in data and "client_secret" not in data
+                    and old.get("client_id") == values["client_id"]
+                    and old.get("token") == values.get("token") and old.get("client_secret")):
+                values["client_secret"] = old["client_secret"]
+            store(APP_ROOT, pid, values)
+        cfg = resolve_app(pid)
+        return dict(hasClientSecret=bool(cfg["client_secret"]),
+                    oauthConfigured=configured(cfg), docsHint=template.get("docsHint", ""),
+                    **{v: cfg[k] for k, v in FIELDS.items() if k != "client_secret"})
+
+
+def resolve_app(pid):
+    saved = saved_app(pid)
     prefix = "MOMENT_" + pid.upper() + "_"
-    info = {
-        k: os.getenv(prefix + k.upper(), "")
-        for k in ("client_id", "authorize", "token", "dav", "scope")
-    }
-    return (
-        info if all(info[k] for k in ("client_id", "authorize", "token", "dav")) else {}
-    )
+    template = TEMPLATES.get(pid, {})
+    cfg = {}
+    for key, public in FIELDS.items():
+        env = os.getenv(prefix + key.upper() + "_URL") if public.endswith("Url") else None
+        cfg[key] = saved.get(key) or env or os.getenv(prefix + key.upper()) or template.get(public, "")
+    # Never send an environment secret to a user-supplied application.
+    if saved:
+        cfg["client_secret"] = saved.get("client_secret", "")
+    return cfg
+
+
+def configured(cfg):
+    return all(cfg[k] for k in ("client_id", "authorize", "token"))
+
+
+def profile(pid):
+    cfg = resolve_app(pid)
+    return cfg if configured(cfg) else {}
 
 
 def protect(raw, encrypt):
@@ -127,7 +195,7 @@ def network(root, data=None):
         )
         if pid not in hosts:
             raise ValueError("未知服务商")
-        host = profile(pid).get("dav", "https://" + hosts[pid] + "/")
+        host = profile(pid).get("dav") or "https://" + hosts[pid] + "/"
         if (home(root) / (pid + ".dpapi")).exists():
             host = credentials(root, pid)["url"]
         with http(root, "OPTIONS", host, cfg=cfg, probe=True):
@@ -178,9 +246,11 @@ def http(root, method, url, cfg=None, probe=False, **kwargs):
 
 
 def exchange(root, cfg, payload):
-    with http(
-        root, "POST", cfg["token"], data=dict(payload, client_id=cfg["client_id"])
-    ) as res:
+    params = dict(payload, client_id=cfg["client_id"])
+    if cfg.get("client_secret"):
+        params["client_secret"] = cfg["client_secret"]
+    body = "json" if cfg["token"] in (TEMPLATES["aliyun"]["tokenUrl"], TEMPLATES["pan123"]["tokenUrl"]) else "data"
+    with http(root, "POST", cfg["token"], **{body: params}) as res:
         try:
             obj = res.json()
             if not obj.get("access_token"):
@@ -189,7 +259,7 @@ def exchange(root, cfg, payload):
                 access=obj["access_token"],
                 refresh=obj.get("refresh_token") or payload.get("refresh_token"),
                 expires=time.time() + int(obj.get("expires_in", 3600)),
-                url=endpoint(cfg["dav"]),
+                url=endpoint(cfg["dav"]) if cfg["dav"] else "",
             )
         except (TypeError, AttributeError, ValueError):
             raise ValueError(EXPIRED) from None
@@ -219,7 +289,8 @@ def start(root, pid, finish):
     if not cfg:
         raise ValueError("该网盘尚未配置公开客户端授权，可连接本地同步文件夹")
     for k in ("dav", "token", "authorize"):
-        endpoint(cfg[k])
+        if cfg[k]:
+            endpoint(cfg[k])
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())

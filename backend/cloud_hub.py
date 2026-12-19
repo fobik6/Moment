@@ -10,6 +10,7 @@ import tempfile
 import threading
 from urllib.parse import urlsplit
 import uuid
+import webbrowser
 
 import cloud_auth as auth
 import cloud_dav as dav
@@ -28,6 +29,16 @@ CATALOG = {
     "pan123": ("123 云盘", "#10B981"),
     "tianyi": ("天翼云盘", "#E11D48"),
     "webdav": ("坚果云 / WebDAV", "#8B5CF6"),
+}
+PROVIDER_URLS = {
+    "baidu": dict(officialUrl="https://pan.baidu.com/", consoleUrl="https://pan.baidu.com/union/"),
+    "aliyun": dict(officialUrl="https://www.alipan.com/", consoleUrl="https://www.alipan.com/developer"),
+    "quark": dict(officialUrl="https://pan.quark.cn/"),
+    "xunlei": dict(officialUrl="https://pan.xunlei.com/"),
+    "pan115": dict(officialUrl="https://115.com/"),
+    "pan123": dict(officialUrl="https://www.123pan.com/", consoleUrl="https://www.123pan.com/developer"),
+    "tianyi": dict(officialUrl="https://cloud.189.cn/"),
+    "webdav": dict(officialUrl="https://www.jianguoyun.com/"),
 }
 TRANSFER_SLOTS = threading.BoundedSemaphore(35)
 EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="cloud-xfer")
@@ -134,8 +145,13 @@ def provider(config, pid):
             count += 1
             size += item["size"]
     size = entry.get("used_bytes", size)
+    available = bool(auth.profile(pid))
     return dict(
-        oauth_available=bool(auth.profile(pid)),
+        **PROVIDER_URLS[pid],
+        oauth_available=available,
+        oauthConfigured=available,
+        oauthTemplate=auth.TEMPLATES.get(pid, {}).copy(),
+        defaultSyncDir=str(Path.home() / "Documents" / "Moment" / "Cloud" / name),
         mode=entry.get("mode", "local"),
         remote=entry.get("remote", False),
         nickname=entry.get("nickname", ""),
@@ -563,6 +579,27 @@ def watch(root):
 
 
 def request(action, data):
+    if action == "open-official":
+        if not isinstance(data, dict):
+            raise ValueError("Expected JSON object")
+        pid = data.get("provider")
+        target = data.get("target", "official")
+        if not isinstance(pid, str) or pid not in CATALOG:
+            raise ValueError("Unknown provider")
+        if target not in ("official", "console"):
+            raise ValueError("Unknown target")
+        url = PROVIDER_URLS.get(pid, {}).get(target + "Url", "")
+        if not url.startswith("https://") or not urlsplit(url).hostname:
+            raise ValueError("Provider URL unavailable")
+        webbrowser.open(url, new=2)
+        return dict(ok=True, provider=pid, url=url)
+    if action in ("oauth/config", "oauth/config/read") and isinstance(data, dict):
+        pid = data.get("provider_id") or data.get("provider")
+        if pid not in CATALOG:
+            raise ValueError("Unknown provider")
+        return dict(ok=True, **auth.app_config(pid, data if action == "oauth/config" else None))
+    if action == "oauth/start":
+        action = "oauth"
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("root"), str)
@@ -619,6 +656,8 @@ def request(action, data):
                     ):
                         raise ValueError("请先暂停该账号的传输任务")
                     current = read(root)
+                    if not secret.get("url"):
+                        raise ValueError("授权已完成，文件访问还需配置兼容的 WebDAV 地址")
                     remote(root, current, pid, secret, "", "oauth")
                     save(path, current)
 

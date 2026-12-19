@@ -219,6 +219,13 @@ class MomentLocalServer:
                     parent.logger.warning("GET %s -> 401", route)
                     return
                 try:
+                    if route in ("/cloud/oauth/config", "/cloud/providers"):
+                        action = "oauth/config/read" if route.endswith("/config") else "providers"
+                        try:
+                            result = cloud_hub.request(action, {k: v[0] for k, v in query.items()})
+                        except (ValueError, TypeError, OSError, RuntimeError) as exc:
+                            return self._send_json(400, {"ok": False, "error": str(exc)})
+                        return self._send_json(200, result)
                     if media:
                         return self.serve_web(route, query, True)
                     if route == "/health":

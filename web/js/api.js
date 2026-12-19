@@ -157,6 +157,14 @@
       method: "POST",
       body: { root: root || currentRoot, provider_id: providerId }
     }),
+    cloudOAuthConfig: (payload) => apiRequest("/cloud/oauth/config", {
+      method: "POST",
+      body: Object.assign({ root: currentRoot }, payload || {})
+    }),
+    cloudOpenOfficial: (provider, target) => apiRequest("/cloud/open-official", {
+      method: "POST",
+      body: { provider, target: target || "official" }
+    }),
     cloudConnect: (payload) => apiRequest("/cloud/connect", {
       method: "POST",
       body: Object.assign({ root: currentRoot }, payload || {})
