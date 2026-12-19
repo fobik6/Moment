@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Windows-0078D4?style=flat-square" alt="Windows">
     <img src="https://img.shields.io/badge/Frontend-TypeScript_%2B_WebView2-3178C6?style=flat-square" alt="TypeScript + WebView2">
     <img src="https://img.shields.io/badge/Backend-Python_%2B_SQLite-3776AB?style=flat-square" alt="Python + SQLite">
-    <a href="https://github.com/fobik6/Moment/releases"><img src="https://img.shields.io/badge/Version-v2.0.0-178465?style=flat-square" alt="v2.0.0"></a>
+    <a href="https://github.com/fobik6/Moment/releases/tag/v1.0.2"><img src="https://img.shields.io/badge/Version-v1.0.2-178465?style=flat-square" alt="v1.0.2"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License"></a>
   </p>
   <p>
