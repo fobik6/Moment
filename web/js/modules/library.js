@@ -19,7 +19,8 @@ export async function loadAIView(seq = state.viewSwitchSeq) {
   $("viewCount").textContent = state.lastPerf ? formatPerfChip(state.lastPerf) : "本地离线引擎";
   const area = $("contentArea");
   area.innerHTML = `
-    <div class="ai-grid">
+    <div class="ai-split-layout">
+      <div class="ai-grid">
       <div class="ai-card">
         <div class="ai-card-head">
           <span class="ai-card-icon">${ICONS.search(16)}</span>
@@ -66,8 +67,15 @@ export async function loadAIView(seq = state.viewSwitchSeq) {
           <button class="btn" id="aiTasksBtn" type="button">查看队列</button>
         </div>
       </div>
+      </div>
+      <div class="ai-result-panel">
+        <div class="ai-result-header">
+          <span class="ai-result-title">分析结果</span>
+          <span class="ai-result-sub">本地离线计算输出</span>
+        </div>
+        <div class="ai-result-box" id="aiResultBox">${escHtml(state.aiOutput || "点击左侧任意分析功能查看结果。")}</div>
+      </div>
     </div>
-    <div class="ai-result-box" id="aiResultBox">${escHtml(state.aiOutput || "点击上方任意分析功能查看结果。")}</div>
   `;
 
   const setOut = (obj) => {

@@ -279,14 +279,38 @@ class TaskQueue:
 
             last_flush = time.monotonic()
             pending_upserts = []
+            pending_docs = []
+            next_check = 0
+
+            def flush_docs():
+                nonlocal indexed_docs, failed_count
+                if not pending_docs:
+                    return
+                try:
+                    indexed_docs += dindex.index_files([item for _, item in pending_docs])
+                except Exception:
+                    for index, doc in pending_docs:
+                        try:
+                            indexed_docs += dindex.index_files([doc])
+                        except Exception as exc:
+                            failed_count += 1
+                            failed_indices.append(index)
+                            if len(failures) < 20:
+                                failures.append(dict(path=doc["path"], error=str(exc)[:240]))
+                pending_docs.clear()
+
             with FeatureStore(self.feature_db) as fstore, DocumentIndex(self.doc_db) as dindex:
                 for idx in range(start_cursor, total):
                     perf_guard.pace_step(idx - start_cursor, sleep_sec=0.05 if perf_guard.on_battery() else 0.015)
-                    if self._stop.wait(0.005) or self._status_of(task_id) != "running":
+                    now = time.monotonic()
+                    if self._stop.is_set() or (now >= next_check and self._status_of(task_id) != "running"):
+                        flush_docs()
                         if pending_upserts:
                             fstore.upsert_batch(pending_upserts)
                         self._update_progress(task_id, idx, total, f"已暂停于断点（{idx}/{total}）", stats())
                         return
+                    if now >= next_check:
+                        next_check = now + 0.1
                     item = files[idx]
                     fpath = item.get("path") or ""
                     fkind = item.get("kind") or ""
@@ -298,7 +322,7 @@ class TaskQueue:
                     else:
                         try:
                             st = Path(fpath).stat()
-                            rec = fstore.get_record(fpath, st)
+                            rec = fstore.get_record(fpath, st) if fkind == "photo" else None
                             if fkind == "photo":
                                 if rec is None or rec.get("dhash") is None or rec.get("width") is None:
                                     dh = media_ops._photo_dhash(fpath)
@@ -306,7 +330,7 @@ class TaskQueue:
                                     pending_upserts.append((fpath, st, "photo", {"dhash": f"{dh:016x}", "width": w, "height": h, "exif": exif}))
                                     indexed_features += 1
                             elif fkind == "document":
-                                indexed_docs += dindex.index_files([item])
+                                pending_docs.append((idx, item))
                         except Exception as exc:
                             failed_count += 1
                             failed_indices.append(idx)
@@ -314,6 +338,7 @@ class TaskQueue:
                                 failures.append(dict(path=fpath, error=str(exc)[:240]))
                     now_mono = time.monotonic()
                     if (idx + 1) % 10 == 0 or (now_mono - last_flush) >= 0.25 or idx + 1 == total:
+                        flush_docs()
                         if pending_upserts:
                             fstore.upsert_batch(pending_upserts)
                             pending_upserts.clear()

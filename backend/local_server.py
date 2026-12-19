@@ -157,6 +157,29 @@ class PayloadSizeError(ValueError):
     pass
 
 
+class _BoundedServer(ThreadingHTTPServer):
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(16)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            request.settimeout(15)
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 class MomentLocalServer:
     def __init__(self, host="127.0.0.1", port=0, token=None, task_db=None, feature_db=None, doc_db=None):
         self.token = token or secrets.token_urlsafe(32)
@@ -560,7 +583,7 @@ class MomentLocalServer:
                     parent.logger.error("POST %s failed: %s", route, type(exc).__name__)
                     self._send_json(500, {"error": str(exc)})
 
-        self.httpd = ThreadingHTTPServer((host, port), Handler)
+        self.httpd = _BoundedServer((host, port), Handler)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
 

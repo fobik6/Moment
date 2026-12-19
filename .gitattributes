@@ -1,2 +1,12 @@
 # TypeScript compiled outputs — exclude from GitHub Linguist language statistics and PR diffs
-web/js/modules/*.js linguist-generated=true
+web/js/modules/audio_multitrack.js linguist-generated=true
+web/js/modules/cloud.js linguist-generated=true
+web/js/modules/gallery.js linguist-generated=true
+web/js/modules/glass_select.js linguist-generated=true
+web/js/modules/logo.js linguist-generated=true
+web/js/modules/multitrack.js linguist-generated=true
+web/js/modules/music.js linguist-generated=true
+web/js/modules/settings.js linguist-generated=true
+web/js/modules/state.js linguist-generated=true
+web/js/modules/theme.js linguist-generated=true
+web/js/modules/types.js linguist-generated=true

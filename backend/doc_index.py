@@ -56,8 +56,26 @@ def _extract_xml_text(xml_bytes):
         return ""
 
 
+class _Archive(zipfile.ZipFile):
+    member_limit = 8 << 20
+    remaining = 24 << 20
+
+    def read(self, name, pwd=None):
+        limit = min(self.member_limit, self.remaining)
+        if self.getinfo(name).file_size > limit:
+            raise ValueError("Archive exceeds indexing budget")
+        data = bytearray()
+        with self.open(name, pwd=pwd) as stream:
+            while chunk := stream.read(min(65536, limit - len(data) + 1)):
+                if len(data) + len(chunk) > limit:
+                    raise ValueError("Archive exceeds indexing budget")
+                data.extend(chunk)
+                self.remaining -= len(chunk)
+        return bytes(data)
+
+
 def _extract_docx(path):
-    with zipfile.ZipFile(path, "r") as zf:
+    with _Archive(path, "r") as zf:
         texts = []
         for name in ("word/document.xml", "word/header1.xml", "word/footer1.xml"):
             if name in zf.namelist():
@@ -66,20 +84,20 @@ def _extract_docx(path):
 
 
 def _extract_pptx(path):
-    with zipfile.ZipFile(path, "r") as zf:
+    with _Archive(path, "r") as zf:
         slides = sorted(n for n in zf.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n))
         return "\n".join(_extract_xml_text(zf.read(s)) for s in slides[:120])
 
 
 def _extract_xlsx(path):
-    with zipfile.ZipFile(path, "r") as zf:
+    with _Archive(path, "r") as zf:
         if "xl/sharedStrings.xml" in zf.namelist():
             return _extract_xml_text(zf.read("xl/sharedStrings.xml"))
     return ""
 
 
 def _extract_epub(path):
-    with zipfile.ZipFile(path, "r") as zf:
+    with _Archive(path, "r") as zf:
         pages = sorted(n for n in zf.namelist() if n.lower().endswith((".xhtml", ".html", ".htm")))
         chunks = []
         total = 0
@@ -202,7 +220,12 @@ class DocumentIndex:
 
     def index_files(self, files):
         """Incrementally index document files; skips files whose mtime_ns and size haven't changed."""
-        indexed = 0
+        from itertools import islice
+        iterator = iter(files)
+        return sum(self._index_batch(batch) for batch in iter(lambda: list(islice(iterator, 16)), []))
+
+    def _index_batch(self, files):
+        updates = []
         for item in files:
             fpath = item.get("path") or ""
             if not fpath:
@@ -226,11 +249,13 @@ class DocumentIndex:
             raw_text = extract_text(p)
             title = item.get("name") or p.stem
             now = int(time.time())
-            with self.conn:
+            updates.append((key, str(p.resolve()), title, stat.st_mtime_ns, stat.st_size, raw_text, now))
+        with self.conn:
+            for key, path, title, mtime, size, raw_text, now in updates:
                 self.conn.execute(
                     "INSERT OR REPLACE INTO doc_meta (path_hash, path, name, mtime_ns, size, raw_text, updated) "
                     "VALUES (?,?,?,?,?,?,?)",
-                    (key, str(p.resolve()), title, stat.st_mtime_ns, stat.st_size, raw_text, now),
+                    (key, path, title, mtime, size, raw_text, now),
                 )
                 self.conn.execute("DELETE FROM doc_fts WHERE path_hash=?", (key,))
                 if raw_text or title:
@@ -238,8 +263,7 @@ class DocumentIndex:
                         "INSERT INTO doc_fts (path_hash, title_norm, body_norm) VALUES (?,?,?)",
                         (key, normalize_cjk(title), normalize_cjk(raw_text)),
                     )
-            indexed += 1
-        return indexed
+        return len(updates)
 
     def search(self, query, files, limit=40):
         """Run FTS5 BM25 search restricted to the provided files list; returns [(index, score, snippet)]."""

@@ -81,6 +81,9 @@ namespace MomentNext
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private WebView2 _webView;
         private Grid _splashLayer;
+        private Border _splashLogoHost;
+        private ScaleTransform _splashLogoScale;
+        private System.Windows.Shapes.Ellipse _splashSeedDot;
         private Border _progressFill;
         private TextBlock _statusText;
         private Process _backendProc;
@@ -111,10 +114,10 @@ namespace MomentNext
             WindowChrome.SetWindowChrome(this, chrome);
 
             Grid rootGrid = new Grid();
-            rootGrid.Background = new SolidColorBrush(Color.FromRgb(255, 255, 255));
+            rootGrid.Background = new SolidColorBrush(Color.FromRgb(247, 249, 252));
 
             _webView = new WebView2();
-            _webView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 255, 255, 255);
+            _webView.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 247, 249, 252);
             _webView.Visibility = Visibility.Hidden;
             rootGrid.Children.Add(_webView);
 
@@ -200,53 +203,59 @@ namespace MomentNext
             orbitHost.HorizontalAlignment = HorizontalAlignment.Center;
             orbitHost.VerticalAlignment = VerticalAlignment.Center;
             orbitHost.RenderTransformOrigin = new Point(0.5, 0.5);
-            RotateTransform orbitRotate = new RotateTransform(0);
+            orbitHost.CacheMode = new BitmapCache();
+            RotateTransform orbitRotate = new RotateTransform(32);
             orbitHost.RenderTransform = orbitRotate;
 
-            System.Windows.Shapes.Ellipse outerRing = new System.Windows.Shapes.Ellipse();
-            outerRing.Width = 136;
-            outerRing.Height = 136;
-            outerRing.StrokeThickness = 1.6;
+            // Squircle luminous liquid-glass orbit ring matching the new dynamic Moment logo
+            Border squircleOrbit = new Border();
+            squircleOrbit.Width = 112;
+            squircleOrbit.Height = 112;
+            squircleOrbit.CornerRadius = new CornerRadius(30);
+            squircleOrbit.BorderThickness = new Thickness(3.6);
+            squircleOrbit.HorizontalAlignment = HorizontalAlignment.Center;
+            squircleOrbit.VerticalAlignment = VerticalAlignment.Center;
             LinearGradientBrush ringStroke = new LinearGradientBrush();
-            ringStroke.StartPoint = new Point(0, 0);
-            ringStroke.EndPoint = new Point(1, 1);
-            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(170, 56, 189, 248), 0.0));
-            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(45, 148, 163, 184), 0.48));
-            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(160, 167, 139, 250), 1.0));
-            outerRing.Stroke = ringStroke;
-            outerRing.StrokeDashArray = new DoubleCollection(new double[] { 18, 6, 4, 6 });
-            orbitHost.Children.Add(outerRing);
+            ringStroke.StartPoint = new Point(0.05, 0.05);
+            ringStroke.EndPoint = new Point(0.95, 0.95);
+            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(245, 56, 189, 248), 0.0));
+            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(235, 59, 130, 246), 0.36));
+            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(225, 139, 92, 246), 0.68));
+            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(18, 139, 92, 246), 0.92));
+            ringStroke.GradientStops.Add(new GradientStop(Color.FromArgb(0, 56, 189, 248), 1.0));
+            ringStroke.Freeze();
+            squircleOrbit.BorderBrush = ringStroke;
+            orbitHost.Children.Add(squircleOrbit);
 
-            // Luminous orbital compass bead
-            System.Windows.Shapes.Ellipse orbitDot = new System.Windows.Shapes.Ellipse();
-            orbitDot.Width = 7;
-            orbitDot.Height = 7;
-            orbitDot.HorizontalAlignment = HorizontalAlignment.Center;
-            orbitDot.VerticalAlignment = VerticalAlignment.Top;
-            orbitDot.Margin = new Thickness(0, -2.5, 0, 0);
-            orbitDot.Fill = new SolidColorBrush(Color.FromRgb(56, 189, 248));
-            DropShadowEffect dotGlow = new DropShadowEffect();
-            dotGlow.Color = Color.FromRgb(56, 189, 248);
-            dotGlow.BlurRadius = 10;
-            dotGlow.ShadowDepth = 0;
-            dotGlow.Opacity = 0.8;
-            orbitDot.Effect = dotGlow;
-            orbitHost.Children.Add(orbitDot);
-
-            DoubleAnimation orbitAnim = new DoubleAnimation(0.0, 360.0, new Duration(TimeSpan.FromSeconds(14.0)));
+            DoubleAnimation orbitAnim = new DoubleAnimation(32.0, 392.0, new Duration(TimeSpan.FromSeconds(3.8)));
             orbitAnim.RepeatBehavior = RepeatBehavior.Forever;
             orbitRotate.BeginAnimation(RotateTransform.AngleProperty, orbitAnim);
             logoStage.Children.Add(orbitHost);
 
-            // Subtle inner halo
-            System.Windows.Shapes.Ellipse innerHalo = new System.Windows.Shapes.Ellipse();
-            innerHalo.Width = 114;
-            innerHalo.Height = 114;
-            innerHalo.HorizontalAlignment = HorizontalAlignment.Center;
-            innerHalo.VerticalAlignment = VerticalAlignment.Center;
-            innerHalo.StrokeThickness = 1.0;
-            innerHalo.Stroke = new SolidColorBrush(Color.FromArgb(55, 125, 211, 252));
-            logoStage.Children.Add(innerHalo);
+            // Subtle counter-rotating soft squircle echo ring
+            Border echoOrbit = new Border();
+            echoOrbit.Width = 122;
+            echoOrbit.Height = 122;
+            echoOrbit.CornerRadius = new CornerRadius(34);
+            echoOrbit.BorderThickness = new Thickness(1.4);
+            echoOrbit.HorizontalAlignment = HorizontalAlignment.Center;
+            echoOrbit.VerticalAlignment = VerticalAlignment.Center;
+            echoOrbit.RenderTransformOrigin = new Point(0.5, 0.5);
+            echoOrbit.CacheMode = new BitmapCache();
+            LinearGradientBrush echoStroke = new LinearGradientBrush();
+            echoStroke.StartPoint = new Point(1, 0);
+            echoStroke.EndPoint = new Point(0, 1);
+            echoStroke.GradientStops.Add(new GradientStop(Color.FromArgb(85, 56, 189, 248), 0.0));
+            echoStroke.GradientStops.Add(new GradientStop(Color.FromArgb(20, 99, 102, 241), 0.55));
+            echoStroke.GradientStops.Add(new GradientStop(Color.FromArgb(0, 139, 92, 246), 1.0));
+            echoStroke.Freeze();
+            echoOrbit.BorderBrush = echoStroke;
+            RotateTransform echoRotate = new RotateTransform(-18);
+            echoOrbit.RenderTransform = echoRotate;
+            DoubleAnimation echoAnim = new DoubleAnimation(-18.0, -378.0, new Duration(TimeSpan.FromSeconds(6.4)));
+            echoAnim.RepeatBehavior = RepeatBehavior.Forever;
+            echoRotate.BeginAnimation(RotateTransform.AngleProperty, echoAnim);
+            logoStage.Children.Add(echoOrbit);
 
             // Floating + breathing logo container
             Border logoHost = new Border();
@@ -258,19 +267,44 @@ namespace MomentNext
             logoHost.RenderTransformOrigin = new Point(0.5, 0.5);
 
             TransformGroup logoTransform = new TransformGroup();
-            ScaleTransform logoScale = new ScaleTransform(1.0, 1.0);
+            ScaleTransform logoScale = new ScaleTransform(0.16, 0.16);
             TranslateTransform logoFloat = new TranslateTransform(0.0, 0.0);
             logoTransform.Children.Add(logoScale);
             logoTransform.Children.Add(logoFloat);
             logoHost.RenderTransform = logoTransform;
+            logoHost.Opacity = 0.0;
+            _splashLogoHost = logoHost;
+            _splashLogoScale = logoScale;
 
-            DropShadowEffect glowEffect = new DropShadowEffect();
-            glowEffect.Color = Color.FromRgb(56, 189, 248);
-            glowEffect.BlurRadius = 28;
-            glowEffect.ShadowDepth = 6;
-            glowEffect.Direction = 270;
-            glowEffect.Opacity = 0.24;
-            logoHost.Effect = glowEffect;
+            System.Windows.Shapes.Ellipse seedDot = new System.Windows.Shapes.Ellipse();
+            seedDot.Width = 18;
+            seedDot.Height = 18;
+            seedDot.Fill = Brushes.White;
+            seedDot.Stroke = new SolidColorBrush(Color.FromArgb(150, 56, 189, 248));
+            seedDot.StrokeThickness = 1.5;
+            seedDot.HorizontalAlignment = HorizontalAlignment.Center;
+            seedDot.VerticalAlignment = VerticalAlignment.Center;
+            seedDot.CacheMode = new BitmapCache();
+            _splashSeedDot = seedDot;
+
+            // Zero-overhead radial glow behind seed dot (replaces expensive DropShadowEffect)
+            System.Windows.Shapes.Ellipse seedHalo = new System.Windows.Shapes.Ellipse();
+            seedHalo.Width = 54;
+            seedHalo.Height = 54;
+            seedHalo.HorizontalAlignment = HorizontalAlignment.Center;
+            seedHalo.VerticalAlignment = VerticalAlignment.Center;
+            RadialGradientBrush seedHaloBrush = new RadialGradientBrush();
+            seedHaloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(145, 56, 189, 248), 0.0));
+            seedHaloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(55, 99, 102, 241), 0.52));
+            seedHaloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 99, 102, 241), 1.0));
+            seedHaloBrush.Freeze();
+            seedHalo.Fill = seedHaloBrush;
+            seedHalo.IsHitTestVisible = false;
+            logoStage.Children.Add(seedHalo);
+            logoStage.Children.Add(seedDot);
+
+            // Hardware texture cache on logoHost so scale + opacity morph runs smoothly on GPU composition thread
+            logoHost.CacheMode = new BitmapCache();
 
             Grid logoInner = new Grid();
             logoInner.Width = 96;
@@ -428,6 +462,33 @@ namespace MomentNext
                 anim.EasingFunction = ease;
                 _progressFill.BeginAnimation(FrameworkElement.WidthProperty, anim);
             }
+            // Golden-ratio morph: pure white seed dot -> full animated logo
+            double p = percent / 100.0;
+            Duration morphDur = new Duration(TimeSpan.FromMilliseconds(380));
+            CubicEase morphEase = new CubicEase();
+            morphEase.EasingMode = EasingMode.EaseOut;
+            if (_splashLogoScale != null)
+            {
+                double targetScale = 0.16 + 0.84 * Math.Min(1.0, Math.Pow(p, 0.82));
+                DoubleAnimation sa = new DoubleAnimation(targetScale, morphDur);
+                sa.EasingFunction = morphEase;
+                _splashLogoScale.BeginAnimation(ScaleTransform.ScaleXProperty, sa);
+                _splashLogoScale.BeginAnimation(ScaleTransform.ScaleYProperty, sa);
+            }
+            if (_splashLogoHost != null)
+            {
+                double targetLogoOpacity = Math.Max(0.0, Math.Min(1.0, (p - 0.12) / 0.56));
+                DoubleAnimation oa = new DoubleAnimation(targetLogoOpacity, morphDur);
+                oa.EasingFunction = morphEase;
+                _splashLogoHost.BeginAnimation(UIElement.OpacityProperty, oa);
+            }
+            if (_splashSeedDot != null)
+            {
+                double targetSeedOpacity = Math.Max(0.0, Math.Min(1.0, 1.0 - (p - 0.52) / 0.38));
+                DoubleAnimation da = new DoubleAnimation(targetSeedOpacity, morphDur);
+                da.EasingFunction = morphEase;
+                _splashSeedDot.BeginAnimation(UIElement.OpacityProperty, da);
+            }
         }
 
         private readonly System.Windows.Threading.DispatcherTimer _startupTimeout =
@@ -437,9 +498,12 @@ namespace MomentNext
         {
             _startupTimeout.Stop();
             if (_opened) return;
-            _statusText.Text = reason;
-            _statusText.MaxWidth = 248;
-            _statusText.TextWrapping = TextWrapping.Wrap;
+            if (_statusText != null)
+            {
+                _statusText.Text = reason;
+                _statusText.MaxWidth = 248;
+                _statusText.TextWrapping = TextWrapping.Wrap;
+            }
         }
 
         private void HideSplashSmoothly()
@@ -644,10 +708,10 @@ namespace MomentNext
                 {
                     if (_opened) return;
                     _startupTimeout.Stop();
-                    if (type == "library:ready") SetSplashProgress(100, "媒体库已就绪");
+                    if (type == "library:ready") SetSplashProgress(100, "映集已就绪");
                     else StartupError("无法读取媒体库");
                     _opened = true;
-                    await System.Threading.Tasks.Task.Delay(220);
+                    await System.Threading.Tasks.Task.Delay(280);
                     _webView.Visibility = Visibility.Visible;
                     HideSplashSmoothly();
                 }

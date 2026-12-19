@@ -750,6 +750,20 @@ export async function openAudioMultiTrackStudio() {
     const actions = $("toolbarActions");
     if (actions)
         actions.innerHTML = "";
+    const prevAudio = $("musicAudio");
+    const currentStillExists = Boolean(state.currentTrack && state.music.some(t => t.id === state.currentTrack.id));
+    if (!currentStillExists) {
+        if (prevAudio) {
+            prevAudio.pause();
+            prevAudio.removeAttribute("src");
+            prevAudio.load();
+        }
+        state.currentTrack = null;
+        lyricsState.trackId = null;
+        lyricsState.lines = [];
+        lyricsState.activeIdx = -1;
+        stopLyricsSyncLoop();
+    }
     const area = $("contentArea");
     if (!area)
         return;
@@ -869,10 +883,28 @@ export async function loadMusicView() {
     <div class="music-layout">
       <div class="glass-panel music-player-panel" id="musicPlayerPanel">
         <div class="music-stage-aura" aria-hidden="true"></div>
-        <div class="vinyl-stage">
-          <div class="vinyl-ring-glow" aria-hidden="true"></div>
-          <div class="vinyl-disc" id="vinylDisc">
-            <div class="vinyl-core"><div class="vinyl-spindle"></div></div>
+        <div class="vinyl-stage turntable-stage">
+          <div class="turntable-deck">
+            <div class="turntable-screws" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <div class="turntable-platter">
+              <div class="vinyl-ring-glow" aria-hidden="true"></div>
+              <div class="vinyl-disc" id="vinylDisc">
+                <div class="vinyl-sheen" aria-hidden="true"></div>
+                <div class="vinyl-core"><div class="vinyl-spindle"></div></div>
+              </div>
+            </div>
+            <div class="turntable-tonearm" aria-hidden="true">
+              <div class="tonearm-pivot"></div>
+              <div class="tonearm-arm">
+                <div class="tonearm-rod"></div>
+                <div class="tonearm-head"></div>
+              </div>
+            </div>
+            <div class="turntable-controls-deco" aria-hidden="true">
+              <span class="turntable-led"></span>
+              <span class="turntable-speed">33⅓ RPM</span>
+              <span class="turntable-knob"></span>
+            </div>
           </div>
         </div>
 
@@ -1113,12 +1145,21 @@ export async function loadMusicView() {
                     if (!confirmed)
                         return;
                     try {
-                        await api.musicDelete(api.root, track.id);
-                        if (state.currentTrack && state.currentTrack.id === track.id) {
+                        const wasCurrent = Boolean(state.currentTrack && state.currentTrack.id === track.id);
+                        if (wasCurrent) {
                             audio.pause();
                             audio.removeAttribute("src");
                             audio.load();
+                        }
+                        await api.musicDelete(api.root, track.id);
+                        if (wasCurrent) {
                             state.currentTrack = null;
+                            lyricsState.trackId = null;
+                            lyricsState.lines = [];
+                            lyricsState.activeIdx = -1;
+                            stopLyricsSyncLoop();
+                            updateMiniCardLyric();
+                            syncImmersivePlaybackState();
                             panel.classList.remove("is-playing");
                             disc.classList.remove("playing");
                             playBtn.innerHTML = ICONS.play(18);
@@ -1241,7 +1282,18 @@ export async function loadMusicView() {
         syncImmersivePlaybackState();
     });
     playBtn.onclick = () => {
-        if (!audio.src && state.music.length) {
+        if (!state.music.length) {
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.load();
+            state.currentTrack = null;
+            panel.classList.remove("is-playing");
+            disc.classList.remove("playing");
+            playBtn.innerHTML = ICONS.play(18);
+            toast("播放列表为空，请先导入音乐");
+            return;
+        }
+        if (!state.currentTrack || !audio.getAttribute("src")) {
             playTrack(state.music[0]);
         }
         else if (audio.paused) {

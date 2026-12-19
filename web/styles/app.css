@@ -567,13 +567,13 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item.is-flipping::after {
 }
 
 /* 3D Flip Hover & Active Flip-and-Invert (invert-flip & flip styles) */
-html[data-nav-motion="on"]:not(.motion-off)[data-nav-style="invert-flip"] .nav-item:hover .nav-icon,
-html[data-nav-motion="on"]:not(.motion-off)[data-nav-style="flip"] .nav-item:hover .nav-icon {
+html[data-nav-motion="on"][data-nav-style="invert-flip"] .nav-item:hover .nav-icon,
+html[data-nav-motion="on"][data-nav-style="flip"] .nav-item:hover .nav-icon {
   transform: perspective(600px) translateY(-1px) rotateY(180deg) scale(1.14);
 }
 
-html[data-nav-motion="on"]:not(.motion-off)[data-nav-style="invert-flip"] .nav-item.is-flipping .nav-icon,
-html[data-nav-motion="on"]:not(.motion-off)[data-nav-style="flip"] .nav-item.is-flipping .nav-icon {
+html[data-nav-motion="on"][data-nav-style="invert-flip"] .nav-item.is-flipping .nav-icon,
+html[data-nav-motion="on"][data-nav-style="flip"] .nav-item.is-flipping .nav-icon {
   animation: navFlip3DSpring 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -1986,7 +1986,14 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item[data-view="document"]:not(
   display: grid;
   grid-template-columns: minmax(340px, 410px) 1fr;
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+  min-height: calc(100vh - 156px);
+}
+
+.music-layout > .glass-panel:last-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 
 .glass-panel {
@@ -2247,10 +2254,13 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item[data-view="document"]:not(
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 1;
 }
 
 .track-list:has(> .empty-dropzone) {
-  min-height: 360px;
+  flex: 1;
+  min-height: 440px;
+  padding: 24px 16px;
   align-items: center;
   justify-content: center;
 }
@@ -2381,22 +2391,29 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item[data-view="document"]:not(
   transform: scale(0.94);
 }
 
-/* Smart Analysis & Health Center */
-.ai-grid {
+/* Smart Analysis & Health Center (Left Vertical Stack + Right Result Pane) */
+.ai-split-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 14px;
-  margin-bottom: 18px;
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+  min-height: calc(100vh - 156px);
+}
+
+.ai-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .ai-card {
   background: var(--card);
   border: none;
   border-radius: var(--radius-lg);
-  padding: 18px;
+  padding: 15px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-elevation);
@@ -2415,8 +2432,8 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item[data-view="document"]:not(
 }
 
 .ai-card-icon {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-text);
@@ -2427,34 +2444,71 @@ html[data-nav-motion="on"]:not(.motion-off) .nav-item[data-view="document"]:not(
 }
 
 .ai-card h4 {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
 }
 
 .ai-card p {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--muted);
-  line-height: 1.55;
+  line-height: 1.5;
+}
+
+.ai-result-panel {
+  background: var(--card);
+  border-radius: var(--radius-xl);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-elevation);
+}
+
+.ai-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-result-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ai-result-sub {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .ai-result-box {
+  flex: 1;
   background: var(--surface);
   border: none;
   border-radius: var(--radius-lg);
-  padding: 18px;
+  padding: 16px 18px;
   font-family: "Cascadia Code", "Consolas", "Segoe UI", monospace;
   font-size: 12.5px;
   color: var(--text-secondary);
   line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 360px;
+  min-height: 360px;
+  max-height: calc(100vh - 250px);
   overflow-y: auto;
   user-select: text;
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-elevation);
+}
+
+@media (max-width: 960px) {
+  .ai-split-layout {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Modals / Lightbox */
@@ -8893,223 +8947,256 @@ html[data-mode="light"] .glass-select-option.is-selected {
   }
 }
 
-/* ===== Boot Splash: White Seed Dot -> Full Animated Logo Morph ===== */
-.boot-splash {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
+/* ===== Liquid-Glass Turntable (唱片机 + 胶片唱片 + 动态唱臂) ===== */
+.vinyl-stage.turntable-stage {
+  width: 268px;
+  height: 224px;
+  margin: 4px auto 6px;
+}
+
+.turntable-deck {
+  position: relative;
+  width: 264px;
+  height: 214px;
+  border-radius: 22px;
+  padding: 14px 44px 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 18px 38px -12px rgba(0, 0, 0, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -8px 18px rgba(0, 0, 0, 0.12);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.36s ease;
+}
+
+html[data-mode="light"] .turntable-deck {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.88), rgba(235, 242, 252, 0.72));
+  box-shadow:
+    0 16px 34px -12px rgba(15, 23, 42, 0.16),
+    inset 0 1px 2px rgba(255, 255, 255, 0.95),
+    inset 0 -6px 14px rgba(148, 163, 184, 0.16);
+}
+
+.turntable-deck:hover {
+  transform: translateY(-2px);
+}
+
+.turntable-screws span {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.75), rgba(100, 116, 139, 0.65));
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.turntable-screws span:nth-child(1) { top: 9px; left: 10px; }
+.turntable-screws span:nth-child(2) { top: 9px; right: 10px; }
+.turntable-screws span:nth-child(3) { bottom: 9px; left: 10px; }
+.turntable-screws span:nth-child(4) { bottom: 9px; right: 10px; }
+
+.turntable-platter {
+  position: relative;
+  width: 186px;
+  height: 186px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.14), transparent 46%),
-              radial-gradient(circle at 80% 82%, rgba(139, 92, 246, 0.14), transparent 46%),
-              var(--bg, #0d111a);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  transition: opacity 0.44s cubic-bezier(0.22, 1, 0.36, 1), transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  background: radial-gradient(circle at center, rgba(15, 23, 42, 0.28) 62%, rgba(255, 255, 255, 0.16) 94%, rgba(148, 163, 184, 0.45) 100%);
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
-html[data-mode="light"] .boot-splash {
-  background: radial-gradient(circle at 22% 18%, rgba(56, 189, 248, 0.12), transparent 46%),
-              radial-gradient(circle at 80% 82%, rgba(139, 92, 246, 0.12), transparent 46%),
-              #f7f9fc;
+.turntable-stage .vinyl-disc {
+  width: 174px;
+  height: 174px;
+  overflow: hidden;
+  animation: spin 12s linear infinite;
+  animation-play-state: paused;
 }
 
-.boot-splash.is-done {
-  opacity: 0;
-  transform: scale(1.03);
+.turntable-stage .vinyl-disc.playing {
+  animation-play-state: running;
+}
+
+.vinyl-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 25deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.22) 32deg,
+    transparent 74deg,
+    transparent 180deg,
+    rgba(255, 255, 255, 0.16) 212deg,
+    transparent 255deg,
+    transparent 360deg
+  );
   pointer-events: none;
 }
 
-.boot-splash-stage {
+.turntable-stage .vinyl-core {
+  position: relative;
+  z-index: 2;
+  width: 58px;
+  height: 58px;
+}
+
+/* Tonearm (动态唱臂) */
+.turntable-tonearm {
+  position: absolute;
+  top: 20px;
+  right: 18px;
+  width: 44px;
+  height: 152px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.tonearm-pivot {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #f8fafc, #94a3b8 60%, #475569 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.32), inset 0 1px 2px rgba(255, 255, 255, 0.85);
+}
+
+.tonearm-pivot::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #334155, #0f172a);
+}
+
+.tonearm-arm {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  width: 6px;
+  height: 116px;
+  transform-origin: top center;
+  transform: rotate(2deg);
+  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.music-player-panel.is-playing .tonearm-arm {
+  transform: rotate(32deg);
+  animation: tonearmTrack 5.5s ease-in-out 0.75s infinite;
+}
+
+.tonearm-rod {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 4px;
+  height: 98px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #cbd5e1, #ffffff 45%, #64748b);
+  box-shadow: 2px 4px 8px rgba(0, 0, 0, 0.3);
+}
+
+.tonearm-head {
+  position: absolute;
+  bottom: 0;
+  left: -5px;
+  width: 14px;
+  height: 22px;
+  border-radius: 4px 4px 6px 6px;
+  background: linear-gradient(160deg, #334155, #0f172a);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  transform: rotate(16deg);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42);
+}
+
+.tonearm-head::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--accent, #38bdf8);
+  opacity: 0.35;
+  transition: opacity 0.3s ease, box-shadow 0.3s ease;
+}
+
+.music-player-panel.is-playing .tonearm-head::after {
+  opacity: 1;
+  box-shadow: 0 0 8px 2px var(--accent, #38bdf8);
+}
+
+/* Bottom-right turntable LED + speed badge + knob */
+.turntable-controls-deco {
+  position: absolute;
+  right: 12px;
+  bottom: 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  pointer-events: none;
 }
 
-.boot-logo-morph {
-  position: relative;
-  width: 132px;
-  height: 132px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 6px;
-}
-
-.boot-orbit-ring {
-  position: absolute;
-  inset: 4px;
+.turntable-led {
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  border: 1.5px dashed rgba(56, 189, 248, 0.46);
-  opacity: clamp(0, calc((var(--boot-p, 0) - 0.18) * 1.45), 1);
-  transform: scale(calc(0.42 + var(--boot-p, 0) * 0.58));
-  transition: opacity 0.25s linear, transform 0.25s linear;
-  animation: momentLogoOrbitSpin 9.5s linear infinite;
+  background: rgba(148, 163, 184, 0.55);
+  transition: background 0.3s ease, box-shadow 0.3s ease;
 }
 
-.boot-orbit-ring::after {
-  content: "";
-  position: absolute;
-  top: -4px;
-  left: 50%;
-  width: 8px;
-  height: 8px;
-  margin-left: -4px;
-  border-radius: 50%;
+.music-player-panel.is-playing .turntable-led {
   background: #38bdf8;
-  box-shadow: 0 0 12px 3px rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 8px 2px rgba(56, 189, 248, 0.85);
+  animation: turntableLedPulse 1.8s ease-in-out infinite;
 }
 
-/* Initial pure white seed dot */
-.boot-seed-dot {
-  position: absolute;
-  z-index: 3;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 18px 6px rgba(255, 255, 255, 0.85), 0 0 34px 12px rgba(56, 189, 248, 0.55);
-  transform: scale(calc(1 + var(--boot-p, 0) * 0.6));
-  opacity: 1;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease;
-  animation: bootSeedPulse 1.4s ease-in-out infinite;
-}
-
-.boot-splash.stage-complete .boot-seed-dot {
-  opacity: 0;
-  transform: scale(0.25);
-}
-
-/* Expanding squircle logo shell */
-.boot-logo-shell {
-  position: relative;
-  z-index: 2;
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  overflow: hidden;
-  opacity: 0;
-  transform: scale(0.16);
-  filter: drop-shadow(0 10px 26px rgba(59, 130, 246, 0.38));
-  transition:
-    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.42s ease,
-    border-radius 0.56s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.boot-splash.stage-base .boot-logo-shell {
-  opacity: 1;
-  border-radius: 24px;
-  transform: scale(calc(0.68 + var(--boot-p, 0) * 0.32));
-}
-
-.boot-logo-svg {
-  display: block;
-  width: 96px;
-  height: 96px;
-}
-
-.boot-frame-back,
-.boot-frame-front,
-.boot-arc,
-.boot-core,
-.boot-spark {
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0;
-  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
-}
-
-.boot-frame-back {
-  transform: scale(0.3) rotate(0deg);
-}
-
-.boot-frame-front {
-  transform: scale(0.35);
-}
-
-.boot-arc {
-  transform: scale(0.3);
-}
-
-.boot-core {
-  transform: scale(0.2);
-}
-
-.boot-spark {
-  transform: scale(0) rotate(-45deg);
-}
-
-.boot-splash.stage-frames .boot-frame-back {
-  opacity: 1;
-  transform: scale(1) rotate(-10deg);
-}
-
-.boot-splash.stage-frames .boot-frame-front {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.boot-splash.stage-frames .boot-arc {
-  opacity: 1;
-  transform: scale(1);
-  animation: momentLogoArcSpin 4.6s linear infinite;
-}
-
-.boot-splash.stage-complete .boot-core {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.boot-splash.stage-complete .boot-spark {
-  opacity: 1;
-  transform: scale(1) rotate(0deg);
-  animation: momentLogoSparkTwinkle 2s ease-in-out infinite;
-}
-
-.boot-title {
-  font-size: 24px;
+.turntable-speed {
+  font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text, #eef2ff);
+  letter-spacing: 0.04em;
+  color: var(--muted, #94a3b8);
+  opacity: 0.78;
 }
 
-.boot-sub {
-  font-size: 12.5px;
-  color: var(--text-muted, #94a3b8);
-  letter-spacing: 0.08em;
+.turntable-knob {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #f1f5f9, #94a3b8 65%, #475569);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.28);
 }
 
-.boot-progress-track {
-  width: 240px;
-  height: 4px;
-  margin-top: 10px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.24);
-  overflow: hidden;
-}
-
-.boot-progress-fill {
-  width: 0%;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #0ea5e9, #6366f1, #a855f7);
-  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.boot-status {
-  font-size: 12px;
-  color: var(--text-muted, #94a3b8);
-  margin-top: 2px;
-}
-
-@keyframes bootSeedPulse {
+@keyframes tonearmTrack {
   0%, 100% {
-    box-shadow: 0 0 14px 4px rgba(255, 255, 255, 0.8), 0 0 28px 10px rgba(56, 189, 248, 0.45);
+    transform: rotate(32deg);
   }
   50% {
-    box-shadow: 0 0 22px 8px rgba(255, 255, 255, 0.98), 0 0 42px 16px rgba(99, 102, 241, 0.68);
+    transform: rotate(34deg);
+  }
+}
+
+@keyframes turntableLedPulse {
+  0%, 100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
   }
 }

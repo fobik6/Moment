@@ -194,6 +194,7 @@ class CloudTest(unittest.TestCase):
             self.api("providers")
             path = dav.cache(self.root) / "test.part"
             path.write_bytes(b"abc")
+            dav.metadata(path).write_text(dav.identity(dict(name="a", size=6, etag="v1")))
             res.status_code = 206
             res.headers = {"Content-Range": "bytes 3-5/6"}
             res.iter_content.return_value = [b"def"]

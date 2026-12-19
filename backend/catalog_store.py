@@ -145,11 +145,24 @@ def _library_lock(root):
         return lock
 
 
+_exports = threading.local()
+
+
 def _serialized(method):
     @wraps(method)
     def wrapped(self, *args, **kwargs):
-        with _library_lock(self.root):
-            return method(self, *args, **kwargs)
+        outer = not hasattr(_exports, "pending")
+        if outer:
+            _exports.pending = {}
+        try:
+            with _library_lock(self.root):
+                return method(self, *args, **kwargs)
+        finally:
+            if outer:
+                pending = _exports.pending
+                del _exports.pending
+                for store in pending.values():
+                    store._retry_xml_publish()
     return wrapped
 
 
@@ -220,7 +233,7 @@ class CatalogStore:
         self.db_path = self.root / "moment.sqlite"
         with _library_lock(self.root):
             self._init_db()
-            self._publish_pending()
+        self._retry_xml_publish()
 
     def _connect(self):
         conn = sqlite3.connect(self.db_path, timeout=4)
@@ -317,22 +330,40 @@ class CatalogStore:
             return [_memory_from_xml(ET.fromstring(row[0])) for row in rows], total
 
     def music_count(self):
-        conn = self._connect()
-        try:
-            row = conn.execute("""
-                SELECT (SELECT COUNT(*) FROM records WHERE kind='music')
-                FROM collections WHERE kind='music'
-            """).fetchone()
-            if row is not None:
-                return row[0]
-        finally:
-            conn.close()
-        path = self.root / "music-library.xml"
-        return len(ET.parse(path).getroot()) if path.is_file() else 0
+        return len(self._read_collection_xml("music", "music-library.xml"))
+
+    def _music_collection(self, db, mirror):
+        result = ET.Element("ArrayOfMusicItem")
+        ids = set()
+        for rid, payload in db.execute(
+                "SELECT id,payload FROM records WHERE kind='music' ORDER BY ordinal"):
+            item = ET.fromstring(payload)
+            if not item.findtext("Id"):
+                if item.find("Id") is None:
+                    _set_sub(item, "Id", rid)
+                else:
+                    item.find("Id").text = rid
+            ids.add(item.findtext("Id"))
+            result.append(item)
+        # A pending export means the mirror may still contain deleted tracks.
+        if mirror.is_file() and not db.execute(
+                "SELECT 1 FROM pending_xml WHERE kind='music'").fetchone():
+            try:
+                xml = ET.parse(mirror).getroot()
+            except (ET.ParseError, OSError):
+                if not db.execute("SELECT 1 FROM collections WHERE kind='music'").fetchone():
+                    raise
+            else:
+                for item in xml:
+                    if item.findtext("Id") not in ids:
+                        result.append(item)
+        return result
 
     def _read_collection_xml(self, kind, fallback_filename):
         conn = self._connect()
         try:
+            if kind == "music":
+                return self._music_collection(conn, self.root / fallback_filename)
             row = conn.execute("SELECT root FROM collections WHERE kind=?", (kind,)).fetchone()
             if row:
                 payloads = [
@@ -382,39 +413,62 @@ class CatalogStore:
             if kind == "media":
                 conn.executemany("DELETE FROM media_page WHERE id=?", ((rid,) for rid in existing))
                 conn.executemany("DELETE FROM tags WHERE media_id=?", ((rid,) for rid in existing))
-            conn.execute("INSERT OR REPLACE INTO pending_xml VALUES(?,?)", (kind, xml_filename))
+            conn.execute("INSERT OR REPLACE INTO pending_xml(rowid,kind,filename) VALUES(random(),?,?)", (kind, xml_filename))
             conn.commit()
-            invalidate_library(self.root)
         except Exception:
             conn.rollback()
             raise
         finally:
             conn.close()
 
-        self._publish_pending()
+        invalidate_library(self.root)
+        self._retry_xml_publish()
+
+    def _retry_xml_publish(self):
+        # The pending row commits with the collection. Even opening the export
+        # connection can fail, and callers must never undo committed files.
+        if hasattr(_exports, "pending"):
+            _exports.pending[self.db_path] = self
+            return
+        try:
+            with _library_lock(self.root / ".xml-export"):
+                self._publish_pending()
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning("XML export pending retry", exc_info=True)
 
     def _publish_pending(self):
         # SQLite is authoritative. Unfinished exports survive crashes and are retried.
         with closing(self._connect()) as db:
-            if not db.execute("SELECT 1 FROM pending_xml LIMIT 1").fetchone():
-                return
-            try:
+            while True:
                 with db:
-                    db.execute("BEGIN IMMEDIATE")
-                    for kind, filename, tag in db.execute("SELECT kind,filename,root FROM pending_xml JOIN collections USING(kind)").fetchall():
-                        if filename not in ("library.xml", "music-library.xml", "categories.xml"):
-                            raise ValueError("Unexpected collection name")
-                        path = self.root / filename
-                        rows = db.execute("SELECT payload FROM records WHERE kind=? ORDER BY ordinal", (kind,))
-                        body = ''.join(row[0] for row in rows)
-                        xml = f'<?xml version="1.0" encoding="utf-8"?>\r\n<{tag} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">{body}</{tag}>'
-                        if path.exists():
-                            shutil.copy2(path, str(path) + ".bak")
-                        _atomic_write(path, xml.encode())
-                        db.execute("DELETE FROM pending_xml WHERE kind=?", (kind,))
-            except OSError:
-                import logging
-                logging.getLogger(__name__).warning("XML export pending retry", exc_info=True)
+                    db.execute("BEGIN")
+                    job = db.execute(
+                        "SELECT pending_xml.rowid, kind, filename, root FROM pending_xml "
+                        "JOIN collections USING(kind) LIMIT 1"
+                    ).fetchone()
+                    if not job:
+                        return
+                    generation, kind, filename, tag = job
+                    if filename not in ("library.xml", "music-library.xml", "categories.xml"):
+                        raise ValueError("Unexpected collection name")
+                    body = "".join(row[0] for row in db.execute(
+                        "SELECT payload FROM records WHERE kind=? ORDER BY ordinal", (kind,)))
+                path = self.root / filename
+                xml = f'<?xml version="1.0" encoding="utf-8"?>\r\n<{tag} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">{body}</{tag}>'
+                staged = path.with_name(uuid.uuid4().hex + ".tmp")
+                try:
+                    _atomic_write(staged, xml.encode())
+                    if path.exists():
+                        shutil.copy2(path, str(path) + ".bak")
+                    # A replacement row has a fresh generation even after an empty queue.
+                    with db:
+                        removed = db.execute("DELETE FROM pending_xml WHERE kind=? AND rowid=?",
+                                             (kind, generation))
+                        if removed.rowcount:
+                            os.replace(staged, path)
+                finally:
+                    staged.unlink(missing_ok=True)
 
     def _edit_one(self, media_id, change):
         with closing(self._connect()) as db, db:
@@ -429,9 +483,9 @@ class CatalogStore:
             payload = ET.tostring(_memory_to_xml(item), encoding="unicode")
             db.execute("UPDATE records SET name=?,payload=? WHERE kind='media' AND id=?", (item["name"], payload, media_id))
             self._index_row(db, ET.fromstring(payload))
-            db.execute("INSERT OR REPLACE INTO pending_xml VALUES('media','library.xml')")
+            db.execute("INSERT OR REPLACE INTO pending_xml(rowid,kind,filename) VALUES(random(),'media','library.xml')")
         invalidate_library(self.root)
-        self._publish_pending()
+        self._retry_xml_publish()
         return item
 
     # ---- Media CRUD ----

@@ -34,8 +34,9 @@ def clear(root):
     with LOCK:
         if RESERVED.get(root):
             raise ValueError("正在传输，请暂停后再清理缓存")
-        for path in dav.cache(root).glob("*.part"):
-            path.unlink(missing_ok=True)
+        for pattern in ("*.part", "*.part.json"):
+            for path in dav.cache(root).glob(pattern):
+                path.unlink(missing_ok=True)
 
 
 def reason(exc):
@@ -74,7 +75,7 @@ def perform(root, task, cfg, safe, copy, checkpoint):
             key = hashlib.sha256((task["id"] + name).encode()).hexdigest()
             path = dav.cache(root) / (key + ".part")
             reserve(
-                root, key, max(0, size - (path.stat().st_size if path.exists() else 0))
+                root, key, max(0, size - dav.resume_size(path, item))
             )
         else:
             key = None
@@ -107,6 +108,7 @@ def perform(root, task, cfg, safe, copy, checkpoint):
             checkpoint(root, task)
             if key:
                 path.unlink(missing_ok=True)
+                dav.metadata(path).unlink(missing_ok=True)
         finally:
             if key:
                 release(root, key)

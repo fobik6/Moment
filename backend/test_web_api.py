@@ -1,3 +1,5 @@
+import sqlite3
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 import json
 from array import array
@@ -822,6 +824,51 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.post("/library/music/list")["items"], [])
         self.assertEqual(self.post("/library/summary")["music"], 0)
         self.request(route, 404, body=body, **{"X-Moment-Token": "test"})
+
+    def test_music_delete_sqlite_only(self):
+        song = self.base / "song.mp3"
+        song.write_bytes(b"music")
+        item, = self.post("/library/music/import", paths=[str(song)])["items"]
+        mirror = self.root / "music-library.xml"
+        mirror.unlink()
+        self.assertEqual(self.post("/library/music/delete", id=item["path"])["id"], item["id"])
+        self.assertEqual(len(ET.parse(mirror).getroot()), 0)
+        self.assertFalse(Path(item["path"]).exists())
+
+    def test_music_delete_mixed_catalog(self):
+        song = self.base / "song.mp3"
+        song.write_bytes(b"music")
+        item, = self.post("/library/music/import", paths=[str(song)])["items"]
+        mirror = self.root / "music-library.xml"
+        tree = ET.parse(mirror)
+        extra = ET.SubElement(tree.getroot(), "MusicItem")
+        ET.SubElement(extra, "Id").text = "legacy"
+        ET.SubElement(extra, "File").text = item["file"]
+        tree.write(mirror)
+        route = "/library/music/delete"
+        self.assertTrue(self.post(route, id="legacy")["deleted"])
+        self.assertTrue(Path(item["path"]).exists())
+        unlink = Path.unlink
+
+        def locked(path, **kwargs):
+            if path == Path(item["path"]):
+                raise PermissionError
+            return unlink(path, **kwargs)
+
+        with patch.object(Path, "unlink", locked):
+            self.assertTrue(self.post(route, id=item["file"])["deleted"])
+        self.assertTrue(Path(item["path"]).exists())
+        self.assertEqual(len(ET.parse(mirror).getroot()), 0)
+        with sqlite3.connect(self.root / "moment.sqlite") as db:
+            self.assertEqual(db.execute("SELECT id FROM records WHERE kind='music'").fetchall(), [])
+        db.close()
+
+    def test_music_delete_media_audio(self):
+        song = self.base / "song.mp3"
+        song.write_bytes(b"music")
+        item, = self.post("/library/import", paths=[str(song)])["items"]
+        self.assertTrue(self.post("/library/music/delete", id=item["id"])["deleted"])
+        self.assertEqual(CatalogStore(self.root).list_media(), [])
 
     def test_music_upload(self):
         with patch("web_api.UPLOAD_LIMIT", 1):

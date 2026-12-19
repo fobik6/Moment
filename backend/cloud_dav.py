@@ -1,6 +1,8 @@
 ﻿"""HTTPS WebDAV root collection. No overwrites, no remote deletion."""
 
 import base64
+import json
+import hashlib
 import shutil
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -122,24 +124,74 @@ def scan(root, secret):
     return files, quota
 
 
+def metadata(path):
+    return path.with_suffix(".part.json")
+
+
+def identity(item):
+    return json.dumps([item["name"], item["size"], item.get("etag"), item.get("sha256")])
+
+
+def resume_size(path, item):
+    if not item.get("etag") or item["etag"].startswith("W/"):
+        return 0
+    try:
+        with metadata(path).open("rb") as stream:
+            matches = stream.read(16384) == identity(item).encode()
+        if matches:
+            size = path.stat().st_size
+            return size if size <= item["size"] else 0
+    except FileNotFoundError:
+        pass
+    return 0
+
+
+def verify_digest(path, item, headers):
+    expected = item.get("sha256") or headers.get("X-Checksum-Sha256")
+    if expected:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            while block := stream.read(BLOCK):
+                digest.update(block)
+        if digest.hexdigest() != expected.lower():
+            metadata(path).unlink(missing_ok=True)
+            raise ValueError("SHA-256 mismatch")
+
+
 def download(root, secret, item, path, tick):
-    offset = path.stat().st_size if path.exists() and item.get("etag") else 0
+    offset = resume_size(path, item)
     if offset and offset == item["size"]:
-        return
+        with call(root, secret, "HEAD", item["name"], headers={"Accept-Encoding": "identity"}) as res:
+            if (res.status_code == 200 and res.headers.get("ETag") == item["etag"]
+                    and res.headers.get("Content-Length") == str(offset)):
+                verify_digest(path, item, res.headers)
+                return
+        offset = 0
+    if not offset:
+        metadata(path).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
     extra = {"Accept-Encoding": "identity"}
-    if item.get("etag"):
+    if item.get("etag") and not item["etag"].startswith("W/"):
         extra["If-Match"] = item["etag"]
     if offset:
         extra["Range"] = f"bytes={offset}-"
     check(root, item["size"] - offset)
     with call(root, secret, "GET", item["name"], headers=extra) as res:
         if res.status_code == 206:
-            if not res.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
+            if res.headers.get("Content-Range") != f"bytes {offset}-{item['size'] - 1}/{item['size']}":
                 raise ValueError("断点位置无效")
         elif res.status_code == 200:
             offset = 0
         else:
             raise ValueError("下载响应无效")
+        if item.get("etag") and res.headers.get("ETag", item["etag"]) != item["etag"]:
+            raise ValueError("ETag mismatch")
+        if int(res.headers.get("Content-Length", item["size"] - offset)) != item["size"] - offset:
+            raise ValueError("Content-Length mismatch")
+        if not offset:
+            path.write_bytes(b"")
+            check(root, item["size"])
+            metadata(path).write_bytes(identity(item).encode())
         with path.open("ab" if offset else "wb") as out:
             for chunk in res.iter_content(BLOCK):
                 if out.tell() + len(chunk) > item["size"]:
@@ -148,6 +200,8 @@ def download(root, secret, item, path, tick):
                 tick(out.tell())
             if out.tell() != item["size"]:
                 raise ValueError(auth.NETWORK)
+
+    verify_digest(path, item, res.headers)
 
 
 def upload(root, secret, name, path, tick, verify):
