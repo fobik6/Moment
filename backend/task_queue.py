@@ -4,6 +4,7 @@ Supports checkpointed resumable execution (pause / resume / cancel / restart rec
 for heavy local jobs such as incremental library indexing, duplicate scanning,
 face clustering, and library health diagnostics.
 """
+import gc
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ from doc_index import DocumentIndex
 from feature_store import FeatureStore, extract_photo_exif
 import library_health
 import media_ops
+import perf_guard
 
 
 def default_db_path():
@@ -74,6 +76,10 @@ class TaskQueue:
         self._wake.set()
         if self._thread.is_alive():
             self._thread.join(timeout=3)
+        if not self._thread.is_alive():
+            self._close()
+
+    def _close(self):
         with self._lock:
             if self._conn is not None:
                 try:
@@ -100,6 +106,20 @@ class TaskQueue:
             )
         self._wake.set()
         return self.get(task_id)
+
+    def retry_index(self, task_id):
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT payload_json,result_json FROM tasks WHERE id=? AND kind='index_all' AND status='completed'",
+                (task_id,)).fetchone()
+        if not row:
+            raise ValueError("Index task unavailable")
+        payload = json.loads(row[0])
+        indices = (json.loads(row[1] or "{}") or {}).get("failed_indices", [])
+        if not indices:
+            raise ValueError("No failed files to retry")
+        payload["files"] = [payload["files"][i] for i in indices]
+        return self.enqueue("index_all", payload)
 
     def get(self, task_id):
         with self._lock:
@@ -175,12 +195,12 @@ class TaskQueue:
             row = self._conn.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
         return row[0] if row else "cancelled"
 
-    def _update_progress(self, task_id, cursor, total, message):
+    def _update_progress(self, task_id, cursor, total, message, result=None):
         now = int(time.time())
         with self._lock, self._conn:
             self._conn.execute(
-                "UPDATE tasks SET cursor=?, total=?, message=?, updated=? WHERE id=? AND status='running'",
-                (cursor, total, message, now, task_id),
+                "UPDATE tasks SET cursor=?, total=?, message=?, updated=?, result_json=? WHERE id=? AND status='running'",
+                (cursor, total, message, now, json.dumps(result, ensure_ascii=False), task_id),
             )
 
     def _complete(self, task_id, result, cursor, total, message="已完成"):
@@ -214,11 +234,24 @@ class TaskQueue:
             )
             return row[0], row[1], json.loads(row[2]), row[3]
 
+    def counts(self):
+        with self._lock:
+            return self._conn.execute(
+                "SELECT COUNT(*), COUNT(CASE WHEN status IN ('pending','running') THEN 1 END) FROM tasks"
+            ).fetchone()
+
     def _worker_loop(self):
+        try:
+            self._process_tasks()
+        finally:
+            if self._stop.is_set():
+                self._close()
+
+    def _process_tasks(self):
         while not self._stop.is_set():
             claimed = self._claim_next()
             if not claimed:
-                self._wake.wait(timeout=1.0)
+                self._wake.wait()
                 self._wake.clear()
                 continue
             task_id, kind, payload, cursor = claimed
@@ -226,26 +259,43 @@ class TaskQueue:
                 self._execute(task_id, kind, payload, cursor)
             except Exception as exc:
                 self._fail(task_id, exc)
+            finally:
+                gc.collect()
 
     def _execute(self, task_id, kind, payload, start_cursor):
         files = payload.get("files") or []
         total = len(files)
         if kind == "index_all":
-            indexed_features = 0
-            indexed_docs = 0
+            previous = (self.get(task_id)["result"] or {}) if start_cursor else {}
+            indexed_features = previous.get("indexed_features", 0)
+            indexed_docs = previous.get("indexed_docs", 0)
+            failures = previous.get("failures", [])
+            failed_indices = previous.get("failed_indices", [])
+            failed_count = previous.get("failed_count", 0)
+
+            def stats():
+                return dict(failed_indices=failed_indices, failed_count=failed_count, failures=failures, indexed_features=indexed_features,
+                            indexed_docs=indexed_docs, total=total)
+
             last_flush = time.monotonic()
             pending_upserts = []
             with FeatureStore(self.feature_db) as fstore, DocumentIndex(self.doc_db) as dindex:
                 for idx in range(start_cursor, total):
-                    if self._stop.is_set() or self._status_of(task_id) != "running":
+                    perf_guard.pace_step(idx - start_cursor, sleep_sec=0.05 if perf_guard.on_battery() else 0.015)
+                    if self._stop.wait(0.005) or self._status_of(task_id) != "running":
                         if pending_upserts:
                             fstore.upsert_batch(pending_upserts)
-                        self._update_progress(task_id, idx, total, f"已暂停于断点（{idx}/{total}）")
+                        self._update_progress(task_id, idx, total, f"已暂停于断点（{idx}/{total}）", stats())
                         return
                     item = files[idx]
                     fpath = item.get("path") or ""
                     fkind = item.get("kind") or ""
-                    if fpath and Path(fpath).is_file():
+                    if not fpath or not Path(fpath).is_file():
+                        failed_count += 1
+                        failed_indices.append(idx)
+                        if len(failures) < 20:
+                            failures.append(dict(path=fpath, error="文件不可用"))
+                    else:
                         try:
                             st = Path(fpath).stat()
                             rec = fstore.get_record(fpath, st)
@@ -257,23 +307,26 @@ class TaskQueue:
                                     indexed_features += 1
                             elif fkind == "document":
                                 indexed_docs += dindex.index_files([item])
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            failed_count += 1
+                            failed_indices.append(idx)
+                            if len(failures) < 20:
+                                failures.append(dict(path=fpath, error=str(exc)[:240]))
                     now_mono = time.monotonic()
                     if (idx + 1) % 10 == 0 or (now_mono - last_flush) >= 0.25 or idx + 1 == total:
                         if pending_upserts:
                             fstore.upsert_batch(pending_upserts)
                             pending_upserts.clear()
-                        self._update_progress(task_id, idx + 1, total, f"后台增量索引中（{idx + 1}/{total}）")
+                        self._update_progress(task_id, idx + 1, total, f"后台增量索引中（{idx + 1}/{total}）", stats())
                         last_flush = now_mono
                 if pending_upserts:
                     fstore.upsert_batch(pending_upserts)
             self._complete(
                 task_id,
-                {"indexed_features": indexed_features, "indexed_docs": indexed_docs, "total": total},
+                stats(),
                 total,
                 total,
-                f"增量索引完成（特征 +{indexed_features} · 文档 +{indexed_docs}）",
+                f"增量索引结束（失败 {failed_count} · 特征 +{indexed_features} · 文档 +{indexed_docs}）",
             )
             return
 

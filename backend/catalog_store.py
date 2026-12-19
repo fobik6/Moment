@@ -6,12 +6,18 @@ used by the WPF frontend, providing full CRUD for media items, tags/categories,
 and project boxes.
 """
 from datetime import datetime
+from contextlib import closing
 import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
 import sqlite3
+import tempfile
+import threading
+from weakref import WeakValueDictionary
+import time
+from functools import cached_property, wraps
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -64,7 +70,8 @@ def _memory_from_xml(elem):
         "audio": _bool(elem, "Audio"),
         "document": _bool(elem, "Document"),
         "favorite": _bool(elem, "Favorite"),
-        "category_id": cat_id or (tag_ids[0] if tag_ids else ""),
+        "category_id": cat_id if elem.find("CategoryId") is not None else next(iter(tag_ids), ""),
+        "doc_category": _text(elem, "DocCategory"),
         "tag_ids": tag_ids,
         "project_id": _text(elem, "ProjectId"),
         "content_hash": _text(elem, "ContentHash"),
@@ -84,7 +91,9 @@ def _memory_to_xml(item):
     _set_sub(el, "Document", "true" if item.get("document") else "false")
     _set_sub(el, "Favorite", "true" if item.get("favorite") else "false")
     cat_id = item.get("category_id") or ""
-    if cat_id:
+    if item.get("document") and item.get("doc_category"):
+        _set_sub(el, "DocCategory", item["doc_category"])
+    if cat_id or (item.get("document") and item.get("tag_ids")):
         _set_sub(el, "CategoryId", cat_id)
     tag_ids = [t for t in (item.get("tag_ids") or []) if t]
     if tag_ids:
@@ -123,6 +132,85 @@ def _category_to_xml(cat):
     return el
 
 
+_library_locks = WeakValueDictionary()
+_registry_lock = threading.Lock()
+
+
+def _library_lock(root):
+    key = Path(root).resolve()
+    with _registry_lock:
+        lock = _library_locks.get(key)
+        if lock is None:
+            lock = _library_locks[key] = threading.RLock()
+        return lock
+
+
+def _serialized(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with _library_lock(self.root):
+            return method(self, *args, **kwargs)
+    return wrapped
+
+
+def _atomic_write(path, content):
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+_snapshots = {}
+_snapshot_lock = threading.Lock()
+
+
+def invalidate_library(root=None):
+    with _snapshot_lock:
+        if root is None:
+            _snapshots.clear()
+        else:
+            _snapshots.pop(os.path.normcase(os.path.abspath(root)), None)
+
+
+def library_snapshot(root):
+    key = os.path.normcase(os.path.abspath(root))
+    with _snapshot_lock:
+        now = time.monotonic()
+        for path in list(_snapshots):
+            if _snapshots[path].expires <= now:
+                del _snapshots[path]
+        if key not in _snapshots:
+            if len(_snapshots) >= 4:
+                del _snapshots[next(iter(_snapshots))]
+            _snapshots[key] = LibrarySnapshot(key, now + 2.5)
+        return _snapshots[key]
+
+
+class LibrarySnapshot:
+    """Read-only API data. Detached snapshots cannot repopulate the cache after writes."""
+    def __init__(self, root, expires):
+        self.root = root
+        self.expires = expires
+        self.lock = threading.RLock()
+        self.display = {}
+        self.results = {}
+
+    @cached_property
+    def store(self):
+        return CatalogStore(self.root)
+
+    @cached_property
+    def media(self):
+        return self.store.list_media()
+
+    @cached_property
+    def categories(self):
+        return self.store.list_categories()
+
+
 class CatalogStore:
     """SQLite + XML dual-write library engine compatible with Moment's C# Catalog."""
 
@@ -130,18 +218,25 @@ class CatalogStore:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / "moment.sqlite"
-        self._init_db()
+        with _library_lock(self.root):
+            self._init_db()
+            self._publish_pending()
 
     def _connect(self):
         conn = sqlite3.connect(self.db_path, timeout=4)
-        conn.execute("PRAGMA busy_timeout=3500")
-        conn.execute("PRAGMA synchronous=FULL")
-        conn.execute("PRAGMA trusted_schema=OFF")
+        try:
+            conn.execute("PRAGMA busy_timeout=3500")
+            conn.execute("PRAGMA synchronous=FULL")
+            conn.execute("PRAGMA trusted_schema=OFF")
+        except BaseException:
+            conn.close()
+            raise
         return conn
 
     def _init_db(self):
         conn = self._connect()
         try:
+            conn.execute("CREATE TABLE IF NOT EXISTS pending_xml(kind TEXT PRIMARY KEY, filename TEXT NOT NULL)")
             ver = conn.execute("PRAGMA user_version").fetchone()[0]
             if ver == 0:
                 conn.executescript("""
@@ -159,8 +254,81 @@ class CatalogStore:
                 """)
             elif ver != 1:
                 raise ValueError(f"Unsupported moment.sqlite user_version: {ver}")
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='media_page'").fetchone():
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.execute("CREATE TABLE media_page(id TEXT PRIMARY KEY, added TEXT, type TEXT, favorite INTEGER, category TEXT, folded TEXT)")
+                    conn.execute("CREATE INDEX page_date ON media_page(added DESC)")
+                    conn.execute("CREATE INDEX page_type ON media_page(type,added DESC)")
+                    conn.execute("CREATE INDEX page_name ON media_page(folded)")
+                    for payload, in conn.execute("SELECT payload FROM records WHERE kind='media'"):
+                        self._index_row(conn, ET.fromstring(payload))
         finally:
             conn.close()
+
+    @staticmethod
+    def _index_row(db, element):
+        item = _memory_from_xml(element)
+        kind = next((k for k in ("video", "audio", "document") if item[k]), "photo")
+        db.execute("INSERT OR REPLACE INTO media_page VALUES(?,?,?,?,?,?)",
+                   (item["id"], item["added"], kind, item["favorite"], item["category_id"], item["name"].lower()))
+        db.execute("DELETE FROM tags WHERE media_id=?", (item["id"],))
+        db.executemany("INSERT OR IGNORE INTO tags VALUES(?,?)", ((item["id"], t) for t in item["tag_ids"]))
+
+    @_serialized
+    def page(self, data, limit, offset):
+        with closing(self._connect()) as db:
+            if not db.execute("SELECT 1 FROM collections WHERE kind='media'").fetchone():
+                if not (self.root / "library.xml").exists():
+                    return [], 0
+                self.save_media(self.list_media())
+            db.create_function("format_match", 2, doc_classifier.matches_format)
+            db.create_function("fold", 1, lambda value: (value or "").lower())
+            args = []
+            clauses = ["r.kind='media'"]
+            kind = data.get("kind") or data.get("view")
+            if kind in ("photo", "image", "document", "video", "audio"):
+                clauses.append("m.type=?")
+                args.append("photo" if kind == "image" else kind)
+            if data.get("favorite") is True or data.get("view") == "favorite":
+                clauses.append("m.favorite=1")
+            for key, column in (("project_id","r.project"),("category_id","m.category")):
+                if data.get(key) is not None:
+                    clauses.append(column + "=?")
+                    args.append(data[key])
+            tag = data.get("tag_id")
+            if tag == "":
+                clauses.append("NOT EXISTS(SELECT 1 FROM tags t JOIN records c ON c.kind='categories' AND c.id=t.category_id WHERE t.media_id=m.id)")
+            elif tag is not None:
+                clauses.append("EXISTS(SELECT 1 FROM tags t WHERE t.media_id=m.id AND t.category_id=?)")
+                args.append(tag)
+            if data.get("doc_category"):
+                clauses.append("m.type='document' AND format_match(coalesce(nullif(r.file,''),r.name),?)")
+                args.append(data["doc_category"])
+            if data.get("query"):
+                needle = data["query"].strip().lower()
+                clauses.append("(instr(m.folded,?) OR EXISTS(SELECT 1 FROM tags t JOIN records c ON c.kind='categories' AND c.id=t.category_id WHERE t.media_id=m.id AND instr(fold(c.name),?)))")
+                args.extend([needle,needle])
+            order = {"name":"m.folded","oldest":"m.added"}.get(data.get("sort"),"m.added DESC")
+            sql = " FROM media_page m JOIN records r ON r.id=m.id WHERE " + " AND ".join(clauses)
+            db.execute("BEGIN")
+            total = db.execute("SELECT count(*)"+sql,args).fetchone()[0]
+            rows = db.execute("SELECT r.payload"+sql+" ORDER BY "+order+",r.ordinal LIMIT ? OFFSET ?",[*args,limit,offset])
+            return [_memory_from_xml(ET.fromstring(row[0])) for row in rows], total
+
+    def music_count(self):
+        conn = self._connect()
+        try:
+            row = conn.execute("""
+                SELECT (SELECT COUNT(*) FROM records WHERE kind='music')
+                FROM collections WHERE kind='music'
+            """).fetchone()
+            if row is not None:
+                return row[0]
+        finally:
+            conn.close()
+        path = self.root / "music-library.xml"
+        return len(ET.parse(path).getroot()) if path.is_file() else 0
 
     def _read_collection_xml(self, kind, fallback_filename):
         conn = self._connect()
@@ -179,25 +347,15 @@ class CatalogStore:
             return ET.parse(xml_path).getroot()
         return None
 
+    @_serialized
     def _write_collection(self, kind, root_tag, elements, xml_filename):
-        root_el = ET.Element(root_tag)
-        root_el.set("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")
-        for el in elements:
-            root_el.append(el)
-
-        xml_path = self.root / xml_filename
-        tmp_path = self.root / (xml_filename + ".tmp")
-        bak_path = self.root / (xml_filename + ".bak")
-        xml_bytes = b'<?xml version="1.0" encoding="utf-8"?>\r\n' + ET.tostring(root_el, encoding="utf-8")
-        tmp_path.write_bytes(xml_bytes)
-
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
-            conn.execute("DELETE FROM records WHERE kind=?", (kind,))
+            existing = {rid: (pos, xml) for rid, pos, xml in conn.execute(
+                "SELECT id,ordinal,payload FROM records WHERE kind=?", (kind,))}
+            seen = set()
             conn.execute("INSERT OR REPLACE INTO collections VALUES(?,?)", (kind, root_tag))
-            if kind == "media":
-                conn.execute("DELETE FROM tags")
             for ordinal, el in enumerate(elements):
                 target = el.find("Item") if kind == "trash" else el
                 rec_id = _text(target, "Id")
@@ -206,26 +364,75 @@ class CatalogStore:
                 proj = _text(target, "ProjectId")
                 chash = _text(target, "ContentHash")
                 payload = ET.tostring(el, encoding="unicode")
+                if rec_id in seen:
+                    raise ValueError("Duplicate record id")
+                seen.add(rec_id)
+                previous = existing.pop(rec_id, None)
+                if previous and previous[1] == payload:
+                    if previous[0] != ordinal:
+                        conn.execute("UPDATE records SET ordinal=? WHERE kind=? AND id=?", (ordinal, kind, rec_id))
+                    continue
                 conn.execute(
-                    "INSERT INTO records VALUES(?,?,?,?,?,?,?,?)",
+                    "INSERT OR REPLACE INTO records VALUES(?,?,?,?,?,?,?,?)",
                     (kind, rec_id, ordinal, name, fname, proj, chash, payload),
                 )
                 if kind == "media":
-                    for tag in target.findall("TagIds/string"):
-                        if tag.text and tag.text.strip():
-                            conn.execute("INSERT OR IGNORE INTO tags VALUES(?,?)", (rec_id, tag.text.strip()))
-            existed = xml_path.exists()
-            if existed:
-                shutil.copy2(xml_path, bak_path)
-            os.replace(tmp_path, xml_path)
+                    self._index_row(conn, target)
+            conn.executemany("DELETE FROM records WHERE kind=? AND id=?", ((kind, rid) for rid in existing))
+            if kind == "media":
+                conn.executemany("DELETE FROM media_page WHERE id=?", ((rid,) for rid in existing))
+                conn.executemany("DELETE FROM tags WHERE media_id=?", ((rid,) for rid in existing))
+            conn.execute("INSERT OR REPLACE INTO pending_xml VALUES(?,?)", (kind, xml_filename))
             conn.commit()
+            invalidate_library(self.root)
         except Exception:
             conn.rollback()
-            if tmp_path.exists():
-                tmp_path.unlink(missing_ok=True)
             raise
         finally:
             conn.close()
+
+        self._publish_pending()
+
+    def _publish_pending(self):
+        # SQLite is authoritative. Unfinished exports survive crashes and are retried.
+        with closing(self._connect()) as db:
+            if not db.execute("SELECT 1 FROM pending_xml LIMIT 1").fetchone():
+                return
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    for kind, filename, tag in db.execute("SELECT kind,filename,root FROM pending_xml JOIN collections USING(kind)").fetchall():
+                        if filename not in ("library.xml", "music-library.xml", "categories.xml"):
+                            raise ValueError("Unexpected collection name")
+                        path = self.root / filename
+                        rows = db.execute("SELECT payload FROM records WHERE kind=? ORDER BY ordinal", (kind,))
+                        body = ''.join(row[0] for row in rows)
+                        xml = f'<?xml version="1.0" encoding="utf-8"?>\r\n<{tag} xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">{body}</{tag}>'
+                        if path.exists():
+                            shutil.copy2(path, str(path) + ".bak")
+                        _atomic_write(path, xml.encode())
+                        db.execute("DELETE FROM pending_xml WHERE kind=?", (kind,))
+            except OSError:
+                import logging
+                logging.getLogger(__name__).warning("XML export pending retry", exc_info=True)
+
+    def _edit_one(self, media_id, change):
+        with closing(self._connect()) as db, db:
+            if not db.execute("SELECT 1 FROM collections WHERE kind='media'").fetchone():
+                self.save_media(self.list_media())
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT payload FROM records WHERE kind='media' AND id=?", (media_id,)).fetchone()
+            if not row:
+                raise KeyError("未找到指定素材")
+            item = _memory_from_xml(ET.fromstring(row[0]))
+            change(item)
+            payload = ET.tostring(_memory_to_xml(item), encoding="unicode")
+            db.execute("UPDATE records SET name=?,payload=? WHERE kind='media' AND id=?", (item["name"], payload, media_id))
+            self._index_row(db, ET.fromstring(payload))
+            db.execute("INSERT OR REPLACE INTO pending_xml VALUES('media','library.xml')")
+        invalidate_library(self.root)
+        self._publish_pending()
+        return item
 
     # ---- Media CRUD ----
 
@@ -235,6 +442,7 @@ class CatalogStore:
             return []
         return [_memory_from_xml(child) for child in root_el]
 
+    @_serialized
     def save_media(self, items):
         elements = [_memory_to_xml(item) for item in items]
         self._write_collection("media", "ArrayOfMemory", elements, "library.xml")
@@ -242,32 +450,45 @@ class CatalogStore:
     def get_media(self, media_id):
         return next((m for m in self.list_media() if m["id"] == media_id), None)
 
+    @_serialized
     def rename_media(self, media_id, new_name):
         clean = (new_name or "").strip()
         if not clean or len(clean) > 120:
             raise ValueError("名称不能为空且不能超过 120 个字符")
-        items = self.list_media()
-        target = next((m for m in items if m["id"] == media_id), None)
-        if target is None:
-            raise KeyError("未找到指定素材")
-        target["name"] = clean
-        self.save_media(items)
-        return target
+        def change(target):
+            target["name"] = clean
+        return self._edit_one(media_id, change)
 
+    @_serialized
     def toggle_favorite(self, media_id, value=None):
+        def change(target):
+            target["favorite"] = not target["favorite"] if value is None else bool(value)
+        return self._edit_one(media_id, change)
+
+    @_serialized
+    def assign_documents(self, media_ids, category_id):
+        if category_id and category_id not in {c["id"] for c in self.list_categories()}:
+            raise ValueError("Unknown category")
         items = self.list_media()
-        target = next((m for m in items if m["id"] == media_id), None)
-        if target is None:
-            raise KeyError("未找到指定素材")
-        target["favorite"] = (not target["favorite"]) if value is None else bool(value)
-        self.save_media(items)
-        return target
+        updated = 0
+        for item in items:
+            if not item["document"] or item["id"] not in media_ids or item["category_id"] == category_id:
+                continue
+            tags = [t for t in item["tag_ids"] if t not in (item["category_id"], category_id)]
+            item["tag_ids"] = ([category_id] if category_id else []) + tags
+            item["category_id"] = category_id
+            updated += 1
+        if updated:
+            self.save_media(items)
+        return updated
 
     def query_media(self, kind=None, tag_id=None, project_id=None, favorite=None,
-                    doc_category=None, query=None, sort="newest"):
-        items = self.list_media()
-        categories = {c["id"]: c for c in self.list_categories()}
-        if kind == "photo":
+                    doc_category=None, query=None, sort="newest", category_id=None, *, snapshot=None):
+        items = list(snapshot.media) if snapshot else self.list_media()
+        if tag_id == "" or query:
+            cats = snapshot.categories if snapshot else self.list_categories()
+            categories = {c["id"]: c for c in cats}
+        if kind in ("photo", "image"):
             items = [m for m in items if not m["video"] and not m["audio"] and not m["document"]]
         elif kind == "video":
             items = [m for m in items if m["video"]]
@@ -284,8 +505,11 @@ class CatalogStore:
                 items = [m for m in items if tag_id in m["tag_ids"]]
         if project_id is not None:
             items = [m for m in items if (m.get("project_id") or "") == project_id]
+        if category_id is not None:
+            items = [m for m in items if m["category_id"] == category_id]
         if doc_category:
-            items = [m for m in items if m["document"] and doc_classifier.classify_extension(m["file"] or m["name"]) == doc_category]
+            items = [m for m in items if m["document"] and
+                     doc_classifier.matches_format(m["file"] or m["name"], doc_category)]
         if query:
             needle = query.strip().lower()
             matching_cat_ids = {cid for cid, c in categories.items() if needle in c["name"].lower()}
@@ -310,10 +534,12 @@ class CatalogStore:
             return []
         return [_category_from_xml(child) for child in root_el]
 
+    @_serialized
     def save_categories(self, categories):
         elements = [_category_to_xml(c) for c in categories]
         self._write_collection("categories", "ArrayOfCategory", elements, "categories.xml")
 
+    @_serialized
     def create_category(self, name, color=None):
         clean = (name or "").strip()
         if not clean or len(clean) > 32:
@@ -327,6 +553,7 @@ class CatalogStore:
         self.save_categories(cats)
         return created
 
+    @_serialized
     def rename_category(self, category_id, new_name, color=None):
         clean = (new_name or "").strip()
         if not clean or len(clean) > 32:
@@ -343,6 +570,7 @@ class CatalogStore:
         self.save_categories(cats)
         return target
 
+    @_serialized
     def delete_category(self, category_id):
         cats = self.list_categories()
         remaining = [c for c in cats if c["id"] != category_id]
@@ -363,21 +591,18 @@ class CatalogStore:
             self.save_media(items)
         return {"deleted": category_id, "remaining": len(remaining)}
 
+    @_serialized
     def toggle_tag(self, media_id, category_id):
         cats = {c["id"] for c in self.list_categories()}
         if category_id not in cats:
             raise ValueError("无效的标签 ID")
-        items = self.list_media()
-        target = next((m for m in items if m["id"] == media_id), None)
-        if target is None:
-            raise KeyError("未找到指定素材")
-        if category_id in target["tag_ids"]:
-            target["tag_ids"] = [t for t in target["tag_ids"] if t != category_id]
-        else:
-            target["tag_ids"].append(category_id)
-        target["category_id"] = target["tag_ids"][0] if target["tag_ids"] else ""
-        self.save_media(items)
-        return target
+        def change(target):
+            if category_id in target["tag_ids"]:
+                target["tag_ids"] = [t for t in target["tag_ids"] if t != category_id]
+            else:
+                target["tag_ids"].append(category_id)
+            target["category_id"] = target["tag_ids"][0] if target["tag_ids"] else ""
+        return self._edit_one(media_id, change)
 
     # ---- Project Boxes CRUD ----
 
@@ -397,6 +622,7 @@ class CatalogStore:
         unassigned = [m for m in items if not m.get("project_id")]
         return {"projects": projects, "unassigned_count": len(unassigned)}
 
+    @_serialized
     def move_to_project(self, media_ids, project_id):
         if isinstance(media_ids, str):
             media_ids = [media_ids]
@@ -416,9 +642,9 @@ class CatalogStore:
 
     # ---- Summary ----
 
-    def summary(self):
-        items = self.list_media()
-        cats = self.list_categories()
+    def summary(self, snapshot=None):
+        items = snapshot.media if snapshot else self.list_media()
+        cats = snapshot.categories if snapshot else self.list_categories()
         docs = [m for m in items if m["document"]]
         doc_stats = doc_classifier.classify_batch(docs)["summary"]
         return {

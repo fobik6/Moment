@@ -221,8 +221,10 @@ __marimo__/
 Library/
 PhotoWorker/
 Moment.exe
+MomentNext.exe
 Moment-Windows.zip
 library-path.txt
+.impeccable/
 *.bak
 *.log
 _*verify*/

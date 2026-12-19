@@ -16,17 +16,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Compile and verify Moment
+      - name: Compile and verify MomentNext
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File .\build.ps1
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path .\Moment.exe -PathType Leaf) -or (Get-Item .\Moment.exe).Length -eq 0) {
-            throw 'Build failed or Moment.exe is missing or empty'
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path .\MomentNext.exe -PathType Leaf) -or (Get-Item .\MomentNext.exe).Length -eq 0) {
+            throw 'Build failed or MomentNext.exe is missing or empty'
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Moment-Exe
-          path: Moment.exe
+          name: MomentNext-Exe
+          path: MomentNext.exe
           if-no-files-found: error
 
   portable:
@@ -46,9 +46,13 @@ jobs:
           python -m venv .venv
           $env:VIRTUAL_ENV = (Resolve-Path .venv).Path
           & "$env:VIRTUAL_ENV\Scripts\pip.exe" install --upgrade pip
-          & "$env:VIRTUAL_ENV\Scripts\pip.exe" install Pillow numpy opencv-contrib-python-headless pyinstaller
+          & "$env:VIRTUAL_ENV\Scripts\pip.exe" install -r backend/requirements.txt
           & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_media.py
           & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_library.py
+          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_studio.py
+          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_perf.py
+          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_web_api.py
+          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_cloud.py
           powershell -ExecutionPolicy Bypass -File .\backend\package.ps1 -OutputZip .\Moment-Windows.zip
           if ($LASTEXITCODE -ne 0 -or !(Test-Path .\Moment-Windows.zip -PathType Leaf)) {
             throw 'Portable package build failed'
@@ -68,7 +72,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Moment-Exe
+          name: MomentNext-Exe
       - uses: actions/download-artifact@v4
         with:
           name: Moment-Windows-Portable
@@ -78,7 +82,7 @@ jobs:
         shell: pwsh
         run: |
           if (gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" 2>$null) {
-            gh release upload "$env:GITHUB_REF_NAME" Moment.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --clobber
+            gh release upload "$env:GITHUB_REF_NAME" MomentNext.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" Moment.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes
+            gh release create "$env:GITHUB_REF_NAME" MomentNext.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes
           }

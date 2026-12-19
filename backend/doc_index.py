@@ -105,7 +105,7 @@ def _extract_pdf_basic(path):
         data = blob
         if blob is not raw:
             try:
-                data = zlib.decompress(blob)
+                data = zlib.decompressobj().decompress(blob, _MAX_DOC_BYTES)
             except zlib.error:
                 pass
         for m in re.finditer(rb"\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj", data):

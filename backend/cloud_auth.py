@@ -1,0 +1,301 @@
+﻿"""Per-library credentials and native browser OAuth for DAV-capable endpoints."""
+
+import base64
+import ctypes as c
+import hashlib
+import json
+import os
+import secrets
+import threading
+import time
+import webbrowser
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs, urlencode
+from urllib.request import getproxies
+
+import requests
+
+AUTH = {}
+LOCK = threading.RLock()
+NETWORK = "当前网络无法连接该网盘，请检查代理或切换网络"
+EXPIRED = "授权已过期或权限不足，请重新登录"
+LIMITED = "网盘限流，请稍后重试"
+
+
+def home(root):
+    key = hashlib.sha256(os.fsencode(root)).hexdigest()
+    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Moment" / "cloud" / key
+
+
+def endpoint(url):
+    p = urlsplit(url)
+    if (
+        p.scheme != "https"
+        or not p.hostname
+        or p.username is not None
+        or p.fragment
+        or p.query
+        or "\\" in url
+        or any(ch.isspace() for ch in url)
+    ):
+        raise ValueError("请使用不含密码和参数的 HTTPS 地址")
+    return url
+
+
+def profile(pid):
+    prefix = "MOMENT_" + pid.upper() + "_"
+    info = {
+        k: os.getenv(prefix + k.upper(), "")
+        for k in ("client_id", "authorize", "token", "dav", "scope")
+    }
+    return (
+        info if all(info[k] for k in ("client_id", "authorize", "token", "dav")) else {}
+    )
+
+
+def protect(raw, encrypt):
+    if os.name != "nt":
+        raise ValueError("当前系统未启用安全凭证存储")
+
+    class Blob(c.Structure):
+        _fields_ = [("n", c.c_uint32), ("p", c.c_void_p)]
+
+    buf = c.create_string_buffer(raw)
+    src, out = Blob(len(raw), c.addressof(buf)), Blob()
+    fn = (
+        c.windll.crypt32.CryptProtectData
+        if encrypt
+        else c.windll.crypt32.CryptUnprotectData
+    )
+    if not fn(c.byref(src), None, None, None, None, 1, c.byref(out)):
+        raise ValueError("无法访问本机凭证，请重新授权")
+    try:
+        return c.string_at(out.p, out.n)
+    finally:
+        c.windll.kernel32.LocalFree(c.c_void_p(out.p))
+
+
+def store(root, pid, secret):
+    path = home(root) / (pid + ".dpapi")
+    with LOCK:
+        if secret is None:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(protect(json.dumps(secret).encode(), True))
+        os.replace(tmp, path)
+
+
+def network(root, data=None):
+    path = home(root) / "network.json"
+    if data is None:
+        return (
+            json.loads(path.read_text())
+            if path.exists()
+            else dict(mode="system", url="")
+        )
+    mode = data.get("mode")
+    if mode not in ("system", "manual", "direct"):
+        raise ValueError("网络模式无效")
+    url = data.get("url", "").strip() if mode == "manual" else ""
+    if mode == "manual":
+        p = urlsplit(url)
+        if (
+            p.scheme not in ("http", "https")
+            or not p.hostname
+            or not p.port
+            or p.username is not None
+            or p.path not in ("", "/")
+            or p.query
+            or p.fragment
+        ):
+            raise ValueError("请输入代理地址和端口，例如 http://127.0.0.1:7890")
+    cfg = dict(mode=mode, url=url)
+    if data.get("test"):
+        pid = data.get("provider_id") or "webdav"
+        hosts = dict(
+            baidu="pan.baidu.com",
+            aliyun="www.alipan.com",
+            quark="pan.quark.cn",
+            pan123="www.123pan.com",
+            pan115="115.com",
+            xunlei="pan.xunlei.com",
+            tianyi="cloud.189.cn",
+            webdav="dav.jianguoyun.com",
+        )
+        if pid not in hosts:
+            raise ValueError("未知服务商")
+        host = profile(pid).get("dav", "https://" + hosts[pid] + "/")
+        if (home(root) / (pid + ".dpapi")).exists():
+            host = credentials(root, pid)["url"]
+        with http(root, "OPTIONS", host, cfg=cfg, probe=True):
+            pass
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cfg))
+        os.replace(tmp, path)
+    return cfg
+
+
+def http(root, method, url, cfg=None, probe=False, **kwargs):
+    endpoint(url)
+    cfg = cfg or network(root)
+    proxies = {"https": cfg["url"]} if cfg["mode"] == "manual" else {}
+    if cfg["mode"] == "system":
+        proxies = getproxies()
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            res = session.request(
+                method,
+                url,
+                proxies=proxies,
+                allow_redirects=False,
+                timeout=(8, 35),
+                stream=True,
+                **kwargs,
+            )
+    except requests.RequestException:
+        raise ValueError(NETWORK) from None
+    if 200 <= res.status_code < 300 or (
+        probe and (300 <= res.status_code < 400 or res.status_code in (401, 403, 405))
+    ):
+        return res
+    res.close()
+    raise ValueError(
+        {
+            401: EXPIRED,
+            403: EXPIRED,
+            429: LIMITED,
+            507: "网盘空间不足",
+            412: "目标已存在同名文件",
+            404: "文件或服务地址不存在",
+        }.get(res.status_code, f"网盘请求失败（HTTP {res.status_code}）")
+    )
+
+
+def exchange(root, cfg, payload):
+    with http(
+        root, "POST", cfg["token"], data=dict(payload, client_id=cfg["client_id"])
+    ) as res:
+        try:
+            obj = res.json()
+            if not obj.get("access_token"):
+                raise ValueError(EXPIRED)
+            return dict(
+                access=obj["access_token"],
+                refresh=obj.get("refresh_token") or payload.get("refresh_token"),
+                expires=time.time() + int(obj.get("expires_in", 3600)),
+                url=endpoint(cfg["dav"]),
+            )
+        except (TypeError, AttributeError, ValueError):
+            raise ValueError(EXPIRED) from None
+
+
+def credentials(root, pid):
+    with LOCK:
+        path = home(root) / (pid + ".dpapi")
+        if not path.exists():
+            raise ValueError(EXPIRED)
+        obj = json.loads(protect(path.read_bytes(), False))
+        if obj.get("expires", float("inf")) <= time.time() + 60:
+            cfg = profile(pid)
+            if not obj.get("refresh") or not cfg or cfg["dav"] != obj["url"]:
+                raise ValueError(EXPIRED)
+            obj = exchange(
+                root,
+                cfg,
+                dict(grant_type="refresh_token", refresh_token=obj["refresh"]),
+            )
+            store(root, pid, obj)
+        return obj
+
+
+def start(root, pid, finish):
+    cfg = profile(pid)
+    if not cfg:
+        raise ValueError("该网盘尚未配置公开客户端授权，可连接本地同步文件夹")
+    for k in ("dav", "token", "authorize"):
+        endpoint(cfg[k])
+    state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        .decode()
+        .rstrip("=")
+    )
+    result = {}
+
+    class Callback(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(3)
+
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            parts = urlsplit(self.path)
+            args = parse_qs(parts.query)
+            if (
+                parts.path != "/callback"
+                or self.headers.get("Host") != host
+                or args.get("state") != [state]
+            ):
+                self.send_error(400)
+                return
+            result["code"] = args.get("code", [""])[0]
+            self.send_response(200)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b"Return to Moment to check your connection.")
+
+    server = HTTPServer(("127.0.0.1", 0), Callback)
+    server.timeout = 1
+    host = "127.0.0.1:" + str(server.server_port)
+    callback = "http://" + host + "/callback"
+    params = dict(
+        client_id=cfg["client_id"],
+        response_type="code",
+        redirect_uri=callback,
+        state=state,
+        code_challenge=challenge,
+        code_challenge_method="S256",
+        scope=cfg["scope"],
+    )
+    record = dict(provider=pid, status="pending", error="")
+    AUTH[root] = record
+
+    def worker():
+        try:
+            with server:
+                if not webbrowser.open(cfg["authorize"] + "?" + urlencode(params)):
+                    raise ValueError("无法打开默认浏览器")
+                end = time.monotonic() + 180
+                while (
+                    not result and time.monotonic() < end and AUTH.get(root) is record
+                ):
+                    server.handle_request()
+            if not result.get("code"):
+                raise ValueError("授权取消或超时，请重新连接")
+            secret = exchange(
+                root,
+                cfg,
+                dict(
+                    grant_type="authorization_code",
+                    code=result["code"],
+                    code_verifier=verifier,
+                    redirect_uri=callback,
+                ),
+            )
+            finish(secret, record)
+            record.update(status="success")
+        except Exception as exc:
+            record.update(
+                status="failed",
+                error=str(exc) if isinstance(exc, ValueError) else "授权失败",
+            )
+
+    threading.Thread(target=worker, daemon=True).start()

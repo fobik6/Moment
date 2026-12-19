@@ -11,7 +11,7 @@ from pathlib import Path
 import shutil
 import xml.etree.ElementTree as ET
 
-from catalog_store import CatalogStore, _memory_from_xml, _memory_to_xml, _set_sub, _text, _bool
+from catalog_store import _serialized, _atomic_write, invalidate_library, CatalogStore, _memory_from_xml, _memory_to_xml, _set_sub, _text, _bool
 
 
 def _deleted_from_xml(elem):
@@ -84,13 +84,15 @@ class TrashManager:
                     ),
                 )
             conn.commit()
+            invalidate_library(self.root)
         except Exception:
             conn.rollback()
             raise
         finally:
             conn.close()
 
-    def list_trash(self, purge_expired=True):
+    @_serialized
+    def list_trash(self, purge_expired=True, *, hide_expired=False):
         if not self.bin_dir.is_dir():
             return []
         entries = []
@@ -103,12 +105,13 @@ class TrashManager:
                 if not item or not item.get("file"):
                     continue
                 fname = item["file"]
-                if Path(fname).name != fname or not self._stored_path(fname).exists():
+                if Path(fname).name != fname or not self._stored_path(fname).is_file():
                     continue
                 dt = _parse_utc(entry.get("deleted_at"))
-                if purge_expired and dt and dt < cutoff:
-                    self._delete_files(fname)
-                    changed = True
+                if dt and dt < cutoff and (purge_expired or hide_expired):
+                    if purge_expired:
+                        self._delete_files(fname)
+                        changed = True
                     continue
                 entries.append(entry)
             except Exception:
@@ -122,6 +125,7 @@ class TrashManager:
         self._stored_path(filename).unlink(missing_ok=True)
         self._sidecar_path(filename).unlink(missing_ok=True)
 
+    @_serialized
     def move_to_trash(self, media_ids):
         if isinstance(media_ids, str):
             media_ids = [media_ids]
@@ -141,7 +145,7 @@ class TrashManager:
                 dst = self._stored_path(fname)
                 sidecar = self._sidecar_path(fname)
                 entry = {"item": m, "music": False, "deleted_at": now_iso, "position": pos}
-                sidecar.write_bytes(b'<?xml version="1.0" encoding="utf-8"?>\r\n' + ET.tostring(_deleted_to_xml(entry), encoding="utf-8"))
+                _atomic_write(sidecar, b'<?xml version="1.0" encoding="utf-8"?>\r\n' + ET.tostring(_deleted_to_xml(entry), encoding="utf-8"))
                 staged.append((entry, src, dst, sidecar))
                 if src.exists():
                     shutil.move(str(src), str(dst))
@@ -161,6 +165,7 @@ class TrashManager:
                     pass
             raise
 
+    @_serialized
     def restore(self, media_ids):
         if isinstance(media_ids, str):
             media_ids = [media_ids]
@@ -197,6 +202,7 @@ class TrashManager:
                     pass
             raise
 
+    @_serialized
     def purge(self, media_ids=None):
         """Permanently delete specified trash IDs, or empty entire trash if media_ids is None."""
         trash_entries = self.list_trash(purge_expired=False)

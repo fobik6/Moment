@@ -7,12 +7,12 @@ from collections import Counter
 from pathlib import Path
 
 CATEGORY_META = {
-    "office": {"zh": "办公文档", "en": "Office Docs", "order": 1},
-    "pdf": {"zh": "PDF 与电子书", "en": "PDF & eBooks", "order": 2},
-    "data": {"zh": "表格与数据", "en": "Sheets & Data", "order": 3},
-    "slide": {"zh": "演示汇报", "en": "Presentations", "order": 4},
-    "code": {"zh": "笔记与代码", "en": "Notes & Code", "order": 5},
-    "other": {"zh": "其他文档", "en": "Other Files", "order": 6},
+    "office": {"color": "#2563EB", "zh": "办公文档", "en": "Office Docs", "order": 1},
+    "pdf": {"color": "#E11D48", "zh": "PDF 与电子书", "en": "PDF & eBooks", "order": 2},
+    "data": {"color": "#16A34A", "zh": "表格与数据", "en": "Sheets & Data", "order": 3},
+    "slide": {"color": "#EA580C", "zh": "演示汇报", "en": "Presentations", "order": 4},
+    "code": {"color": "#7C3AED", "zh": "笔记与代码", "en": "Notes & Code", "order": 5},
+    "other": {"color": "#0891B2", "zh": "其他文档", "en": "Other Files", "order": 6},
 }
 
 _RAW_GROUPS = {
@@ -44,6 +44,15 @@ def classify_extension(filename_or_ext):
     text = str(filename_or_ext).strip()
     ext = text.lower() if text.startswith(".") and "/" not in text and "\\" not in text else Path(text).suffix.lower()
     return EXTENSION_MAP.get(ext, "other")
+
+
+def matches_format(filename, category):
+    subsets = {"markdown": (".md", ".markdown"), "text": (".txt",),
+               "archive": (".zip", ".rar", ".7z", ".tar", ".gz")}
+    if category in subsets:
+        return Path(filename).suffix.lower() in subsets[category]
+    aliases = {"word": "office", "spreadsheet": "data", "presentation": "slide"}
+    return classify_extension(filename) == aliases.get(category, category)
 
 
 def classify_media_kind(filename):

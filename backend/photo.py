@@ -8,6 +8,14 @@ import struct
 import sys
 import threading
 
+# Isolated (-I) launches omit the script directory.
+if __name__ == "__main__" and sys.flags.isolated and not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import perf_guard
+
+perf_guard.configure_quiet_env()
+
 _SR_MODEL = None
 _SR_LOCK = threading.Lock()
 _PALETTE_DB = None
@@ -160,7 +168,9 @@ def _upscale_feathered(sr, img, np, on_progress=None):
             done += 1
             if on_progress is not None:
                 on_progress(done, total)
-    return np.clip(acc / np.maximum(wsum, 1e-6), 0, 255).astype(np.uint8)
+    np.maximum(wsum, 1e-6, out=wsum)
+    acc /= wsum
+    return np.clip(acc, 0, 255, out=acc).astype(np.uint8)
 
 
 def enhance_bytes(data, upscale=False, on_progress=None):
@@ -276,13 +286,9 @@ if __name__ == "__main__":
     if mode == "serve":
         serve()
     elif mode == "server":
-        if not getattr(sys, "frozen", False):
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
         import local_server
         local_server.main()
     elif mode == "ai":
-        if not getattr(sys, "frozen", False):
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
         import ai_worker
         ai_worker.main()
     elif mode in ("enhance", "upscale"):

@@ -14,10 +14,7 @@ import sqlite3
 from doc_index import DocumentIndex
 from feature_store import FeatureStore, decode_face_vectors, encode_face_vectors, extract_photo_exif
 import library_health
-
-
-def _worker_threads():
-    return max(1, min(4, os.cpu_count() or 2))
+import perf_guard
 
 
 def _partial_digest(path, size):
@@ -91,7 +88,7 @@ def duplicates(files, feature_db=None, should_stop=None):
                     return idx, _partial_digest(files[idx]["path"], stats_map[idx].st_size), None
                 except OSError:
                     return idx, None, "无法校验"
-            with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+            with ThreadPoolExecutor(max_workers=perf_guard.quiet_worker_threads()) as pool:
                 for idx, digest, err in pool.map(calc_partial, need_partial):
                     if err:
                         result.append([idx, err])
@@ -114,7 +111,7 @@ def duplicates(files, feature_db=None, should_stop=None):
                     return idx, _full_sha256_hex(files[idx]["path"]), None
                 except OSError:
                     return idx, None, "无法校验"
-            with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+            with ThreadPoolExecutor(max_workers=perf_guard.quiet_worker_threads()) as pool:
                 for idx, digest, err in pool.map(calc_full, exact_candidates):
                     if err:
                         result.append([idx, err])
@@ -147,7 +144,7 @@ def duplicates(files, feature_db=None, should_stop=None):
                         return idx, _photo_dhash(files[idx]["path"])
                     except Exception:
                         return idx, None
-                with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+                with ThreadPoolExecutor(max_workers=perf_guard.quiet_worker_threads()) as pool:
                     for idx, h in pool.map(calc_dhash, need_dhash):
                         if h is not None:
                             hashes.append((idx, h))
@@ -238,7 +235,7 @@ def faces(files, feature_db=None, should_stop=None):
 
         if need_extract and not stopped():
             batch_writes = []
-            with ThreadPoolExecutor(max_workers=_worker_threads()) as pool:
+            with ThreadPoolExecutor(max_workers=perf_guard.quiet_worker_threads()) as pool:
                 for i, descs, err in pool.map(extract_one, need_extract):
                     if err:
                         result.append([i, err])
