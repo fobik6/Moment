@@ -8942,11 +8942,11 @@ html[data-mode="light"] .boot-splash {
   position: absolute;
   inset: 4px;
   border-radius: 50%;
-  border: 1.5px dashed rgba(56, 189, 248, 0.42);
-  opacity: calc(var(--boot-p, 0) * 1.15);
-  transform: scale(calc(0.55 + var(--boot-p, 0) * 0.45));
-  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  animation: momentLogoOrbitSpin 10s linear infinite;
+  border: 1.5px dashed rgba(56, 189, 248, 0.46);
+  opacity: clamp(0, calc((var(--boot-p, 0) - 0.18) * 1.45), 1);
+  transform: scale(calc(0.42 + var(--boot-p, 0) * 0.58));
+  transition: opacity 0.25s linear, transform 0.25s linear;
+  animation: momentLogoOrbitSpin 9.5s linear infinite;
 }
 
 .boot-orbit-ring::after {

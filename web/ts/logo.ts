@@ -95,35 +95,95 @@ export function initMomentLogoInteractions(): void {
   });
 }
 
-let bootSplashCurrent = 0;
+let bootTargetProgress = 0;
+let bootDisplayProgress = 0;
+let bootStartTime = 0;
+let bootRafId = 0;
+let bootReadyToFinish = false;
+let bootFinished = false;
+let bootLatestLabel = "正在唤醒光影空间…";
+
+// Golden-ratio pacing: 1150ms minimum reveal so fast local boots still showcase
+// the white-dot -> full-logo morph without feeling sluggish.
+const BOOT_MIN_DURATION_MS = 1150;
+const BOOT_HOLD_AFTER_FULL_MS = 260;
+
+function applyBootVisual(percent: number): void {
+  const el = document.getElementById("bootSplash");
+  if (!el) return;
+  const clamped = Math.max(0, Math.min(100, percent));
+  const p = clamped / 100;
+  el.style.setProperty("--boot-p", p.toFixed(4));
+
+  const bar = el.querySelector<HTMLElement>(".boot-progress-fill");
+  if (bar) bar.style.width = `${clamped.toFixed(1)}%`;
+
+  const txt = el.querySelector<HTMLElement>(".boot-status");
+  if (txt && bootLatestLabel) txt.textContent = bootLatestLabel;
+
+  // Golden ratio stage thresholds: φ^-3 (23.6%), φ^-2 (38.2%), φ^-1 (61.8%)
+  el.classList.toggle("stage-base", clamped >= 23.6);
+  el.classList.toggle("stage-frames", clamped >= 38.2);
+  el.classList.toggle("stage-complete", clamped >= 61.8);
+}
+
+function tickBootSplash(now: number): void {
+  if (bootFinished) return;
+  if (!bootStartTime) bootStartTime = now;
+
+  const elapsed = now - bootStartTime;
+  // Ease-out golden curve for visual time budget (0 -> 100 over BOOT_MIN_DURATION_MS)
+  const t = Math.min(1, elapsed / BOOT_MIN_DURATION_MS);
+  const timeBudget = (1 - Math.pow(1 - t, 2.2)) * 100;
+
+  // Effective ceiling: follow real progress, capped by timeBudget until ready
+  const ceiling = bootReadyToFinish
+    ? Math.min(100, timeBudget)
+    : Math.min(92, Math.max(bootTargetProgress, Math.min(bootTargetProgress + 6, timeBudget)));
+
+  // Smooth exponential lerp toward ceiling
+  bootDisplayProgress += (ceiling - bootDisplayProgress) * 0.16;
+  if (Math.abs(ceiling - bootDisplayProgress) < 0.25) {
+    bootDisplayProgress = ceiling;
+  }
+
+  applyBootVisual(bootDisplayProgress);
+
+  if (bootReadyToFinish && bootDisplayProgress >= 99.6 && elapsed >= BOOT_MIN_DURATION_MS) {
+    bootFinished = true;
+    applyBootVisual(100);
+    const el = document.getElementById("bootSplash");
+    if (el) {
+      window.setTimeout(() => {
+        el.classList.add("is-done");
+        window.setTimeout(() => el.remove(), 460);
+      }, BOOT_HOLD_AFTER_FULL_MS);
+    }
+    return;
+  }
+
+  bootRafId = window.requestAnimationFrame(tickBootSplash);
+}
+
+function ensureBootLoop(): void {
+  if (!bootRafId && !bootFinished) {
+    bootRafId = window.requestAnimationFrame(tickBootSplash);
+  }
+}
 
 export function updateBootSplash(percent: number, label?: string): void {
   const el = document.getElementById("bootSplash");
-  if (!el) return;
-  const clamped = Math.max(bootSplashCurrent, Math.min(100, Math.round(percent)));
-  bootSplashCurrent = clamped;
-  const p = clamped / 100;
-  el.style.setProperty("--boot-p", p.toFixed(3));
-
-  const bar = el.querySelector<HTMLElement>(".boot-progress-fill");
-  if (bar) bar.style.width = `${clamped}%`;
-
-  const txt = el.querySelector<HTMLElement>(".boot-status");
-  if (txt && label) txt.textContent = label;
-
-  el.classList.toggle("stage-base", clamped >= 22);
-  el.classList.toggle("stage-frames", clamped >= 52);
-  el.classList.toggle("stage-complete", clamped >= 84);
+  if (!el || bootFinished) return;
+  bootTargetProgress = Math.max(bootTargetProgress, Math.min(100, percent));
+  if (label) bootLatestLabel = label;
+  ensureBootLoop();
 }
 
 export function finishBootSplash(): void {
   const el = document.getElementById("bootSplash");
-  if (!el) return;
-  updateBootSplash(100, "映集已就绪");
-  window.setTimeout(() => {
-    el.classList.add("is-done");
-    window.setTimeout(() => {
-      el.remove();
-    }, 460);
-  }, 360);
+  if (!el || bootFinished) return;
+  bootTargetProgress = 100;
+  bootLatestLabel = "映集已就绪";
+  bootReadyToFinish = true;
+  ensureBootLoop();
 }
