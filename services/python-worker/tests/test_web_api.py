@@ -24,7 +24,7 @@ class WebTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.base = base = Path(tmp.name)
+        self.base = base = Path(tmp.name).resolve()
         self.root = base / "library"
         web = base / "web"
         web.mkdir()

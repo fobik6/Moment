@@ -17,9 +17,10 @@ class CloudTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "library"
+        base = Path(tmp.name).resolve()
+        self.root = base / "library"
         self.root.mkdir()
-        env = patch.dict(os.environ, LOCALAPPDATA=tmp.name)
+        env = patch.dict(os.environ, LOCALAPPDATA=str(base))
         env.start()
         self.addCleanup(env.stop)
 
