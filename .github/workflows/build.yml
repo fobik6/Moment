@@ -81,7 +81,7 @@ jobs:
         run: npx electron-builder ${{ matrix.args }} --publish never
       - name: Verify packaged worker and redistributable licenses
         run: python scripts/check_bundle.py apps/desktop/dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Moment-${{ matrix.platform }}
           path: |
