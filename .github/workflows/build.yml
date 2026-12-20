@@ -10,81 +10,117 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
+    name: Test (Frontend + Node.js + Python)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Compile and verify MomentNext
-        shell: pwsh
-        run: |
-          powershell -ExecutionPolicy Bypass -File .\build.ps1
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path .\MomentNext.exe -PathType Leaf) -or (Get-Item .\MomentNext.exe).Length -eq 0) {
-            throw 'Build failed or MomentNext.exe is missing or empty'
-          }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: MomentNext-Exe
-          path: MomentNext.exe
-          if-no-files-found: error
-
-  portable:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
-    needs: build
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+          node-version: '24'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build and verify portable Windows package
-        shell: pwsh
+      - name: Install Python dependencies for credential and AI tests
+        run: python -m pip install -r services/python-worker/requirements.txt
+      - name: Check Electron scripts & run Node.js backend tests
+        shell: bash
         run: |
-          python -m venv .venv
-          $env:VIRTUAL_ENV = (Resolve-Path .venv).Path
-          & "$env:VIRTUAL_ENV\Scripts\pip.exe" install --upgrade pip
-          & "$env:VIRTUAL_ENV\Scripts\pip.exe" install -r backend/requirements.txt
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_media.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_library.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_studio.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_perf.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_web_api.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_cloud.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_consistency.py
-          & "$env:VIRTUAL_ENV\Scripts\python.exe" .\backend\test_phase2.py
-          powershell -ExecutionPolicy Bypass -File .\backend\package.ps1 -OutputZip .\Moment-Windows.zip
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path .\Moment-Windows.zip -PathType Leaf)) {
-            throw 'Portable package build failed'
-          }
+          node --check apps/desktop/main.cjs
+          node --check apps/desktop/preload.cjs
+          node --check apps/desktop/backend/server.cjs
+          npm ci --prefix apps/frontend
+          apps/frontend/node_modules/.bin/tsc -p apps/frontend/tsconfig.json --noEmit
+          node apps/desktop/backend/test_server.cjs
+          node -e "const v=require('./apps/desktop/package.json').version; for(const f of ['./apps/frontend/package.json','./apps/frontend/package-lock.json','./apps/desktop/package-lock.json']) { const p=require(f); if(p.version!==v || (p.packages && p.packages[''].version!==v)) throw Error(f); } if(process.env.GITHUB_REF_TYPE==='tag' && process.env.GITHUB_REF_NAME!=='v'+v) throw Error('Release tag mismatch')"
+      - name: Run Python backend tests
+        run: |
+          python -m unittest discover -s services/python-worker/tests -t services/python-worker -p "test_*.py" -v
+
+  build:
+    name: Package (${{ matrix.os }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            args: --win
+          - os: macos-latest
+            platform: mac
+            args: --mac
+          - os: ubuntu-latest
+            platform: linux
+            args: --linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build native worker and frontend
+        shell: bash
+        run: |
+          python -m pip install -r services/python-worker/requirements.txt
+          python scripts/build_worker.py
+          npm ci --prefix apps/frontend
+          npm --prefix apps/frontend run build
+      - name: Install Electron dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build Electron package
+        working-directory: apps/desktop
+        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: Verify packaged worker and redistributable licenses
+        run: python scripts/check_bundle.py apps/desktop/dist
       - uses: actions/upload-artifact@v4
         with:
-          name: Moment-Windows-Portable
-          path: Moment-Windows.zip
+          name: Moment-${{ matrix.platform }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.zip
           if-no-files-found: error
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, portable]
-    runs-on: windows-latest
+    needs: build
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: MomentNext-Exe
-      - uses: actions/download-artifact@v4
-        with:
-          name: Moment-Windows-Portable
-      - name: Publish Windows release assets
+          path: release-artifacts
+          merge-multiple: true
+      - name: Verify all platforms
+        run: |
+          for pattern in '*Setup*.exe' '*Portable*.exe' '*.dmg' '*.AppImage'; do
+            compgen -G "release-artifacts/$pattern" >/dev/null || exit 1
+          done
+      - name: Generate checksums
+        run: cd release-artifacts && sha256sum *.exe *.dmg *.AppImage > SHA256SUMS.txt
+      - name: Publish cross-platform release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: pwsh
         run: |
-          if (gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" 2>$null) {
-            gh release upload "$env:GITHUB_REF_NAME" MomentNext.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --clobber
-          } else {
-            gh release create "$env:GITHUB_REF_NAME" MomentNext.exe Moment-Windows.zip --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes
-          }
+          shopt -s nullglob
+          files=(release-artifacts/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release artifacts found"
+            exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          fi

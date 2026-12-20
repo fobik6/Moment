@@ -1,0 +1,69 @@
+{
+  "defaults": {
+    "ai": {
+      "enabled": true, "inference_provider": "python-local", "python_device": "auto",
+      "auto_index": true, "api_base": "", "api_model": "", "has_api_key": false
+    },
+    "appearance": {
+      "mode": "dark",
+      "preset": "ocean",
+      "glass": "balanced",
+      "motion": true,
+      "nav_flip_motion": true,
+      "nav_invert_style": "invert-flip",
+      "auto_season": true,
+      "festival_celebration": true,
+      "festival_duration_sec": 12,
+      "custom_primary": "#38bdf8",
+      "custom_secondary": "#6366f1"
+    },
+    "gallery": {
+      "card_min": 216,
+      "sort": "newest",
+      "timeline_group": true
+    },
+    "audio": {
+      "default_volume": 0.85,
+      "loop": false
+    },
+    "privacy": {
+      "confirm_delete": true,
+      "auto_index": false
+    }
+  },
+  "choices": {
+    "inference_provider": ["python-local", "openai-compatible", "hybrid"],
+    "python_device": ["auto", "cpu", "gpu"],
+    "mode": [
+      "dark",
+      "light"
+    ],
+    "preset": [
+      "classic",
+      "rose",
+      "grove",
+      "ocean",
+      "ember",
+      "iris",
+      "aurora",
+      "pine",
+      "amber",
+      "custom"
+    ],
+    "glass": [
+      "clear",
+      "balanced",
+      "frosted"
+    ],
+    "nav_invert_style": [
+      "invert-flip",
+      "flip",
+      "subtle"
+    ],
+    "sort": [
+      "newest",
+      "oldest",
+      "name"
+    ]
+  }
+}

@@ -2,6 +2,16 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/) 规范。
 
+## [v0.0.2] - 2026-12-20
+
+### 跨平台 Electron 架构与零依赖核心后端
+- **全新 Electron 跨平台桌面外壳（Windows / macOS / Linux）**：完整替代旧版 Windows WebView2 外壳（已移除 `shell/`、`build.ps1`、`MomentNext.exe`），支持无边框液态玻璃窗口、自定义应用图标与三端自动打包。
+- **原生 Node.js 零外部依赖核心后端（`apps/desktop/backend/server.cjs`）**：基于 `node:sqlite` + `node:http` 实现媒体库分页、音视频 Range 流式播放、缩略图、音乐、回收站、设置与氛围动效，彻底解除对本机 Python 的强依赖；存在 Python Worker 时自动透明代理 AI / 多轨 / 云空间等高级接口。
+- **0ms 独立冷启动开屏与无缝过渡**：新增 `apps/desktop/splash.html` 本地开屏动画，关闭后台渲染节流并等待主窗口首帧提交 GPU 后以透明淡出方式平滑切换，消除冷启动卡顿与黑屏闪烁。
+- **「AI 与推理」设置面板与安全凭据存储**：新增推理模式切换（Python 本地 / 混合 / 外部 OpenAI 兼容 API）、本地计算设备调度、连通性检测，以及基于各平台原生安全存储（Windows DPAPI / macOS Keychain / Linux Secret Service）的 API Key 加密保存；Linux 缺少 Secret Service 时将拒绝持久化，不再降级为明文。
+- **Python 后端全跨平台解耦**：新增 `services/python-worker/platform_support.py`，统一适配 Windows / macOS / Linux 的数据目录与系统文件打开能力，并由 `scripts/build_worker.py` 打包为独立 `MomentWorker`。
+- **发布文档与合规完善**：新增 [第三方开源组件与模型许可声明](licenses/THIRD-PARTY-NOTICES.md)、[安装与运行指南](docs/installation.md)、[系统架构说明](docs/architecture.md)、[隐私与数据说明](docs/privacy.md)、[常见问题排查](docs/troubleshooting.md) 与 [行为准则](CODE_OF_CONDUCT.md)，并统一更新仓库文档导航。
+
 ## [v0.0.1] - 2026-12-19
 
 ### 初始公开版本

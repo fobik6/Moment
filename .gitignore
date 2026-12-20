@@ -225,6 +225,9 @@ MomentNext.exe
 Moment-Windows.zip
 library-path.txt
 .impeccable/
+apps/desktop/dist/
+releases/
+*.lnk
 *.bak
 *.log
 _*verify*/
@@ -234,3 +237,5 @@ obj/
 .vs/
 .wrangler/
 node_modules/
+
+apps/desktop/worker/
